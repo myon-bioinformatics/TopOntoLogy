@@ -228,39 +228,35 @@ class LayoutTests(unittest.TestCase):
 
 
 class OriginTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(sys, "path", sys.path.copy()))
+        self.enterContext(patch.dict(sys.modules))
+        self.enterContext(patch.dict(onto_path.RESOLVED))
+
     def test_install_is_first_and_idempotent_and_origin_must_match(self):
         entry = str(REAL_ONTO)
-        saved_path = list(sys.path)
-        saved_module = sys.modules.get("knowledgegraph")
-        try:
-            while entry in sys.path:
-                sys.path.remove(entry)
-            onto_path.install_root(REAL_ONTO)
-            self.assertEqual(sys.path[0], entry)
-            onto_path.install_root(REAL_ONTO)
-            self.assertEqual(sys.path.count(entry), 1)
-            self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-            sys.modules.pop("knowledgegraph", None)
-            self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-            missing = types.ModuleType("knowledgegraph")
-            missing.__file__ = None
-            sys.modules["knowledgegraph"] = missing
-            with self.assertRaises(onto_path.RootError) as raised:
-                onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
-            self.assertIn("(なし)", str(raised.exception))
-            self.assertIn("ONTO_ROOT", str(raised.exception))
-            wrong = types.ModuleType("knowledgegraph")
-            wrong.__file__ = str(Path("/tmp") / MARKER)
-            sys.modules["knowledgegraph"] = wrong
-            with self.assertRaises(onto_path.RootError) as raised:
-                onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
-            self.assertIn(str(Path("/tmp") / MARKER), str(raised.exception))
-        finally:
-            sys.path[:] = saved_path
-            if saved_module is None:
-                sys.modules.pop("knowledgegraph", None)
-            else:
-                sys.modules["knowledgegraph"] = saved_module
+        while entry in sys.path:
+            sys.path.remove(entry)
+        onto_path.install_root(REAL_ONTO)
+        self.assertEqual(sys.path[0], entry)
+        onto_path.install_root(REAL_ONTO)
+        self.assertEqual(sys.path.count(entry), 1)
+        self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
+        sys.modules.pop("knowledgegraph", None)
+        self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
+        missing = types.ModuleType("knowledgegraph")
+        missing.__file__ = None
+        sys.modules["knowledgegraph"] = missing
+        with self.assertRaises(onto_path.RootError) as raised:
+            onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
+        self.assertIn("(なし)", str(raised.exception))
+        self.assertIn("ONTO_ROOT", str(raised.exception))
+        wrong = types.ModuleType("knowledgegraph")
+        wrong.__file__ = str(Path("/tmp") / MARKER)
+        sys.modules["knowledgegraph"] = wrong
+        with self.assertRaises(onto_path.RootError) as raised:
+            onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
+        self.assertIn(str(Path("/tmp") / MARKER), str(raised.exception))
 
     def test_configure_records_roots_without_clobbering_env(self):
         with patch.dict(os.environ, {onto_path.ONTO_ENV: "keep-onto", onto_path.TAXONTOY_ENV: "keep-tax"}):
@@ -280,30 +276,17 @@ class OriginTests(unittest.TestCase):
             _touch(tax / TABLE, "{}\n")
             _touch(otl / onto_path.OTL_MARKER, "")
             anchor = _touch(root / "app" / "tool.py", "")
-            saved_module = sys.modules.get("knowledgegraph")
-            saved_otl = sys.modules.get("ontautology_graphs")
-            saved_path = list(sys.path)
             sys.modules.pop("knowledgegraph", None)
             sys.modules.pop("ontautology_graphs", None)
-            try:
-                with _cleared_roots():
-                    found = onto_path.bind(anchor)
-                    self.assertEqual(found["ONTO"], onto.resolve())
-                    self.assertEqual(found["TaxOntOy"], tax.resolve())
-                    self.assertEqual(found["OnTautoLogy"], otl.resolve())
-                    self.assertEqual(os.environ[onto_path.ONTO_ENV], str(onto.resolve()))
-                    self.assertEqual(os.environ[onto_path.TAXONTOY_ENV], str(tax.resolve()))
-                    self.assertEqual(os.environ[onto_path.OTL_ENV], str(otl.resolve()))
-            finally:
-                sys.path[:] = saved_path
-                if saved_module is None:
-                    sys.modules.pop("knowledgegraph", None)
-                else:
-                    sys.modules["knowledgegraph"] = saved_module
-                if saved_otl is None:
-                    sys.modules.pop("ontautology_graphs", None)
-                else:
-                    sys.modules["ontautology_graphs"] = saved_otl
+            with _cleared_roots():
+                found = onto_path.bind(anchor)
+                self.assertEqual(found["ONTO"], onto.resolve())
+                self.assertEqual(found["TaxOntOy"], tax.resolve())
+                self.assertEqual(found["OnTautoLogy"], otl.resolve())
+                self.assertEqual(os.environ[onto_path.ONTO_ENV], str(onto.resolve()))
+                self.assertEqual(os.environ[onto_path.TAXONTOY_ENV], str(tax.resolve()))
+                self.assertEqual(os.environ[onto_path.OTL_ENV], str(otl.resolve()))
+
 
 
 class ArgvTests(unittest.TestCase):
