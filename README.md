@@ -111,7 +111,7 @@ OnTautoLogy の `examples/wave_relations.py` は `from topology import summarize
 uv run --no-project python -S -m unittest discover -s tests -v
 ```
 
-CI は最新の Python（いまは 3.15）でこのコマンドを実行します（3.12 は SHA 照合で確認済み）。続けて、子プロセスの CLI も含めて `topontology.py` と `topology.py` と `onto_path.py` の文と枝を測り、実行 + 除外 + 未実行が全体と一致し、未実行が 0、除外が 0 であることを確認します。ONTO は main の first-parent マージ `89e23ddadb47f04bb10318a2232f2be554c6651f`、TaxOntOy は main の first-parent マージ `b610500fa677ddb258be4ce0957fee0348706aa6`、OnTautoLogy は main の first-parent マージ `79cb14722e4bfb1343718cc492a256e090cbc110` を checkout します。環境変数を渡さない実行でも、隣の checkout を見つけて同じように動くことを確認します。pytest は依存にしていません。直下の `conftest.py` は pytest で動かすときだけ読み、`ONTO_ROOT` と `TAXONTOY_ROOT` と `OTL_ROOT` を同じ順で入れて出どころを確かめます。ツールの版は 0.9.0 です。
+CI は最新の Python 3.x でこのコマンドを実行します（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）。続けて、子プロセスの CLI も含めて `topontology.py` と `topology.py` と `onto_path.py` の文と枝を測り、実行 + 除外 + 未実行が全体と一致し、未実行が 0、除外が 0 であることを確認します。ONTO は main の first-parent マージ `89e23ddadb47f04bb10318a2232f2be554c6651f`、TaxOntOy は main の first-parent マージ `b610500fa677ddb258be4ce0957fee0348706aa6`、OnTautoLogy は main の first-parent マージ `79cb14722e4bfb1343718cc492a256e090cbc110` を checkout します。環境変数を渡さない実行でも、隣の checkout を見つけて同じように動くことを確認します。pytest は依存にしていません。直下の `conftest.py` は pytest で動かすときだけ読み、`ONTO_ROOT` と `TAXONTOY_ROOT` と `OTL_ROOT` を同じ順で入れて出どころを確かめます。ツールの版は 0.9.0 です。
 
 ## 時点の並び
 
