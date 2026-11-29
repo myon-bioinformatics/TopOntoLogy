@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python: ['3.11', '3.15']
+        python: ['3.15']
     env:
       ONTO_ROOT: ${{ github.workspace }}/ONTO
       TAXONTOY_ROOT: ${{ github.workspace }}/TaxOntOy
