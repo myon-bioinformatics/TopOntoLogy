@@ -349,7 +349,8 @@ class SeriesCliTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual([item["label"] for item in json.loads(out)["provenance"]["snapshots"]], ["one", "two"])
-        self.assertTrue(json.loads(out)["provenance"]["classification"]["path"].endswith("classes.json"))
+        classification = json.loads(out)["provenance"]["classification"]
+        self.assertEqual((ROOT / classification["path"]).resolve(), ROOT / "tests/fixtures/classes.json")
         with self.assertRaises(ValueError):
             topontology._load_graph(ROOT / "tests/fixtures/graph.json", "nope")
 

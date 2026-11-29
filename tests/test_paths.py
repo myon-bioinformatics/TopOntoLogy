@@ -362,7 +362,7 @@ class CliResolutionTests(unittest.TestCase):
             )
             self.assertEqual(code, 0, err)
             body = json.loads(out)
-            self.assertTrue(body["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json"))
+            self.assertEqual((ROOT / body["provenance"]["classification"]["path"]).resolve(), table.resolve())
             self.assertEqual(
                 body["provenance"]["classification"]["sha256"],
                 hashlib.sha256(table.read_bytes()).hexdigest(),
@@ -443,7 +443,7 @@ class CliResolutionTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, err)
         body = json.loads(out)
-        self.assertTrue(body["provenance"]["classification"]["path"].endswith("classes.json"))
+        self.assertEqual((ROOT / body["provenance"]["classification"]["path"]).resolve(), ROOT / "tests/fixtures/classes.json")
         self.assertEqual(body["provenance"]["profile"], "demo")
 
     def test_pythonpath_cannot_hide_the_resolved_onto(self):
