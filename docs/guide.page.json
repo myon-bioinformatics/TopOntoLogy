@@ -1,5 +1,5 @@
 {
-  "schema": "web-ui-page/1",
+  "schema": "pswb-page/1",
   "title": "TopOntoLogy 利用ガイド",
   "theme": "modern",
   "description": "Topology（構造とつながり）と Ontology（意味と概念の体系）の対応を探るプロジェクト。関係の意味ごとに、グラフの構造を調べます。",
