@@ -5,7 +5,7 @@ on:
     paths:
       - "formal/**"
       - "topontology.py"
-      - "topology.py"
+      - "topolib/topology.py"
       - "tests/test_formal_bridge.py"
       - ".github/workflows/lean-verification.yml"
   push:
@@ -13,7 +13,7 @@ on:
     paths:
       - "formal/**"
       - "topontology.py"
-      - "topology.py"
+      - "topolib/topology.py"
       - "tests/test_formal_bridge.py"
       - ".github/workflows/lean-verification.yml"
   workflow_dispatch:
