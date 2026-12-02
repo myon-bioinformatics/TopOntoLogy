@@ -199,7 +199,9 @@ jobs:
     with:
       node-version: "26"
       check: |
-        git clone -q --depth 1 https://github.com/myon-bioinformatics/ONTO ONTO
-        git clone -q --depth 1 https://github.com/myon-bioinformatics/TaxOntOy TaxOntOy
-        git clone -q --depth 1 https://github.com/myon-bioinformatics/OnTautoLogy OnTautoLogy
-        ONTO_ROOT="$PWD/ONTO" TAXONTOY_ROOT="$PWD/TaxOntOy" OTL_ROOT="$PWD/OnTautoLogy" uv run --no-project python -S -m unittest discover -s tests -q
+        # 🧪 the siblings sit next to the tree, where the tests find them: follow-main's guard stops a check that changes the repository
+        for repository in ONTO TaxOntOy OnTautoLogy; do
+          rm -rf "../$repository"
+          git clone -q --depth 1 "https://github.com/myon-bioinformatics/$repository" "../$repository"
+        done
+        uv run --no-project python -S -m unittest discover -s tests -q
