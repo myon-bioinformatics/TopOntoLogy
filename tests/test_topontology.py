@@ -11,9 +11,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import _clear_roots
-import onto_path
 import topontology
-import topology
+from topolib import onto_path, topology
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "topontology.py"
@@ -333,14 +332,14 @@ class CliTests(unittest.TestCase):
             "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--cycle-limit", "-1")[0], 1)
 
     def test_sources_do_not_search_checkouts(self):
-        for name in ("topontology.py", "topology.py"):
+        for name in ("topontology.py", "topolib/topology.py"):
             text = (ROOT / name).read_text(encoding="utf-8")
             self.assertNotIn("sys.path", text)
 
     def test_topology_script_is_not_a_second_command(self):
         traced_env = os.environ.copy()
         completed = subprocess.run(
-            _traced_command(ROOT / "topology.py", [], traced_env),
+            _traced_command(ROOT / "topolib/topology.py", [], traced_env),
             cwd=ROOT,
             env=traced_env,
             capture_output=True,

@@ -15,8 +15,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import _clear_roots
-import onto_path
 import topontology
+from topolib import onto_path
 from test_topontology import ROOT, _traced_command, run_cli
 
 MARKER = "knowledgegraph.py"
@@ -47,7 +47,7 @@ REAL_OTL = _real_root("OnTautoLogy")
 
 
 def load_path_mutant(old, new):
-    """Execute a one-site edit of the real onto_path.py source."""
+    """Execute a one-site edit of the real topolib/onto_path.py source."""
     source = Path(onto_path.__file__).read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise AssertionError(f"mutant anchor count {source.count(old)} for {old!r}")
@@ -87,7 +87,8 @@ class LayoutTests(unittest.TestCase):
                         onto_path.marker_file("TaxOntOy", anchor=script),
                         (tax / TABLE).resolve(),
                     )
-        self.assertEqual(onto_path._anchor_dir(None), Path(onto_path.__file__).resolve().parent)
+        self.assertEqual(onto_path._anchor_dir(None), Path(onto_path.__file__).resolve().parent.parent)
+        self.assertEqual(onto_path._anchor_dir(None), ROOT.resolve())
         with self.assertRaises(onto_path.RootError) as raised:
             onto_path.resolve_root("missing-checkout", anchor=ROOT)
         self.assertIn("未知の checkout 名", str(raised.exception))
@@ -335,7 +336,9 @@ class CliResolutionTests(unittest.TestCase):
             otl = root / "OnTautoLogy"
             otl.mkdir()
             shutil.copy(REAL_OTL / onto_path.OTL_MARKER, otl / onto_path.OTL_MARKER)
-            shutil.copy(ROOT / "onto_path.py", project / "onto_path.py")
+            if (REAL_OTL / "onto_path.py").is_file():
+                shutil.copy(REAL_OTL / "onto_path.py", otl / "onto_path.py")
+            shutil.copytree(ROOT / "topolib", project / "topolib", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(ROOT / "topontology.py", project / "topontology.py")
             graph = ROOT / "tests/fixtures/graph.json"
             code, out, err = _run_script(

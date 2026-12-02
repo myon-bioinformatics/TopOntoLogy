@@ -11,7 +11,7 @@ from collections import Counter, defaultdict, deque
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-import onto_path
+from topolib import onto_path
 
 
 def _load_graph_api():

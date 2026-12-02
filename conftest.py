@@ -1,14 +1,14 @@
 """pytest 用の入口。検査の正は unittest で、pytest は依存にしない。
 
 単独の checkout でも、親リポジトリの子や孫として埋め込まれていても、
-ONTO と TaxOntOy と OnTautoLogy の場所は onto_path が決める。出どころが違えば黙って続けない。
+ONTO と TaxOntOy と OnTautoLogy の場所は topolib.onto_path が決める。出どころが違えば黙って続けない。
 """
 import os
 from pathlib import Path
 
 import pytest
 
-import onto_path
+from topolib import onto_path
 
 # 誤った ONTO_ROOT などが、隣の checkout より先に import を止めないようにする。
 for _name in (onto_path.ONTO_ENV, onto_path.TAXONTOY_ENV, onto_path.OTL_ENV):

@@ -6,7 +6,7 @@ checkout is valid, so the suite does not keep those variables.
 """
 import os
 
-import onto_path
+from topolib import onto_path
 
 for _name in (onto_path.ONTO_ENV, onto_path.TAXONTOY_ENV, onto_path.OTL_ENV):
     os.environ.pop(_name, None)
