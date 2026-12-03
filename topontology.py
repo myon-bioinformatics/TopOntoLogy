@@ -55,7 +55,7 @@ graph_mermaid, relation_cycles, topological_order = _boot()
 def _load_otl_api():
     """Import OnTautoLogy's graph procedures. A missing name is one line on the CLI."""
     try:
-        from ontautology_graphs import (
+        from tautolib.ontautology_graphs import (
             collapse_reciprocal,
             cycle_basis,
             directed_cycle_witness,

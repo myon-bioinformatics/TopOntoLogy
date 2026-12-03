@@ -59,7 +59,13 @@ jobs:
         with:
           version: "0.13.9"
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
-      - run: uv run --no-project python -S -m unittest discover -s tests -v
+      - name: Standard-library tests
+        id: stdlib
+        run: uv run --no-project python -S -m unittest discover -s tests -v
+      # Mirror standalone unittest discovery; root conftest is for optional sibling checkouts.
+      - name: Publish native JUnit from the test suite
+        if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}
+        run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 python -m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml
       - name: Inference finds the checkouts with no env vars
         run: |
           set -euo pipefail
@@ -189,6 +195,29 @@ jobs:
           check("statements", sex, sexc, sun, stot)
           check("branches", bex, bexc, bun, btot)
           PY
+
+      - name: Preserve raw JUnit (including failed tests)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-py${{ matrix.python }}
+          path: reports/junit.xml
+          if-no-files-found: error
+          retention-days: 14
+
+  failure-identity:
+    needs: test
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
+    with:
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ github.sha }}
+      expected-reports: '["junit-py3.x/junit.xml"]'
+      artifact-pattern: "junit-py*"
+      output-artifact: failure-identity
 
   # 🔁 own sources follow main: on schedule / manual run, take main of own repositories and push to main
   follow-main:

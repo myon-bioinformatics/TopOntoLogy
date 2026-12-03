@@ -36,3 +36,33 @@ class ScriptsDescribeThemselves(unittest.TestCase):
         # 📦 vendored modules load by path under a repo-unique name (cli_args README: Loading a vendored copy)
         # CI checks out ONTO / TaxOntOy / OnTautoLogy under the workspace (ci.yml); they are not this repo's sources
         self.assertEqual(fleet.check_no_vendor_package_imports(ROOT, skip=('ONTO', 'TaxOntOy', 'OnTautoLogy')), [])
+
+
+class SharedJUnitHandoffTests(unittest.TestCase):
+    def test_native_junit_preserves_stdlib_gate_and_failure_handoff(self):
+        job = fleet.workflow_job(ROOT, "test")
+        self.assertIn("run: uv run --no-project python -S -m unittest discover -s tests -v", job)
+        self.assertIn("id: stdlib", job)
+        self.assertIn("if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}", job)
+        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml", job)
+        self.assertNotIn("continue-on-error: true", job)
+        upload = job.split("name: Preserve raw JUnit (including failed tests)", 1)[1]
+        self.assertIn("if: ${{ !cancelled() }}", upload)
+        self.assertIn("name: junit-py${{ matrix.python }}", upload)
+        self.assertIn("path: reports/junit.xml", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("retention-days: 14", upload)
+        collector = fleet.workflow_job(ROOT, "failure-identity")
+        for expected in ("needs: test", "if: ${{ !cancelled() }}",
+                         "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
+                         "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
+                         "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
+            self.assertIn(expected, collector)
+        self.assertNotIn(": write", collector)
+
+
+class ParityDependencyTests(unittest.TestCase):
+    def test_parity_uses_fixed_reviewed_package_layout(self):
+        workflow = (ROOT / ".github/workflows/python-result-parity.yml").read_text(encoding="utf-8")
+        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: c353ce29c18bdd6e2ceaa00602ea8cf4c992e030\n          path: .parity/OnTautoLogy", workflow)
+        self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", workflow)
