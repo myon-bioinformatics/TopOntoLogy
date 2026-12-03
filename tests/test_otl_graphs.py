@@ -323,7 +323,10 @@ class OtlImportTests(unittest.TestCase):
     def test_missing_names_are_one_line_on_the_cli_and_reraise_off_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "ontautology_graphs.py").write_text("", encoding="utf-8")
+            package = root / "tautolib"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "ontautology_graphs.py").write_text("", encoding="utf-8")
             code, out, err = run_cli(
                 "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
                 "--otl-root", str(root),
@@ -339,16 +342,16 @@ class OtlImportTests(unittest.TestCase):
             self.assertNotIn("Traceback", err)
         import sys
         import types
-        saved = sys.modules.get("ontautology_graphs")
-        sys.modules["ontautology_graphs"] = types.ModuleType("ontautology_graphs")
+        saved = sys.modules.get("tautolib.ontautology_graphs")
+        sys.modules["tautolib.ontautology_graphs"] = types.ModuleType("tautolib.ontautology_graphs")
         try:
             with self.assertRaises(ImportError):
                 topontology._load_otl_api()
         finally:
             if saved is None:
-                sys.modules.pop("ontautology_graphs", None)
+                sys.modules.pop("tautolib.ontautology_graphs", None)
             else:
-                sys.modules["ontautology_graphs"] = saved
+                sys.modules["tautolib.ontautology_graphs"] = saved
 
 
 if __name__ == "__main__":

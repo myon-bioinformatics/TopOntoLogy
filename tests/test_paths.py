@@ -259,6 +259,18 @@ class OriginTests(unittest.TestCase):
             onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
         self.assertIn(str(Path("/tmp") / MARKER), str(raised.exception))
 
+    def test_nested_otl_module_origin_must_match_checkout(self):
+        name = "tautolib.ontautology_graphs"
+        self.assertEqual(onto_path.OTL_MARKER, "tautolib/ontautology_graphs.py")
+        self.assertEqual(onto_path.OTL_MODULES, (name,))
+        self.assertEqual(onto_path.verify_origin(REAL_OTL, (name,), onto_path.OTL_ENV), REAL_OTL)
+        self.assertEqual(Path(sys.modules[name].__file__).resolve(), REAL_OTL / onto_path.OTL_MARKER)
+        fake = types.ModuleType(name)
+        fake.__file__ = str(REAL_OTL / "foreign/ontautology_graphs.py")
+        sys.modules[name] = fake
+        with self.assertRaises(onto_path.RootError):
+            onto_path.verify_origin(REAL_OTL, (name,), onto_path.OTL_ENV)
+
     def test_configure_records_roots_without_clobbering_env(self):
         with patch.dict(os.environ, {onto_path.ONTO_ENV: "keep-onto", onto_path.TAXONTOY_ENV: "keep-tax"}):
             found = onto_path.bind(ROOT, {"ONTO": REAL_ONTO, "TaxOntOy": REAL_TAX})
@@ -275,10 +287,12 @@ class OriginTests(unittest.TestCase):
             otl = root / "OnTautoLogy"
             _touch(onto / MARKER, "marker = True\n")
             _touch(tax / TABLE, "{}\n")
+            _touch(otl / "tautolib/__init__.py", "")
             _touch(otl / onto_path.OTL_MARKER, "")
             anchor = _touch(root / "app" / "tool.py", "")
             sys.modules.pop("knowledgegraph", None)
-            sys.modules.pop("ontautology_graphs", None)
+            sys.modules.pop("tautolib.ontautology_graphs", None)
+            sys.modules.pop("tautolib", None)
             with _cleared_roots():
                 found = onto_path.bind(anchor)
                 self.assertEqual(found["ONTO"], onto.resolve())
@@ -335,9 +349,7 @@ class CliResolutionTests(unittest.TestCase):
             shutil.copy(REAL_TAX / TABLE, table)
             otl = root / "OnTautoLogy"
             otl.mkdir()
-            shutil.copy(REAL_OTL / onto_path.OTL_MARKER, otl / onto_path.OTL_MARKER)
-            if (REAL_OTL / "onto_path.py").is_file():
-                shutil.copy(REAL_OTL / "onto_path.py", otl / "onto_path.py")
+            shutil.copytree(REAL_OTL / "tautolib", otl / "tautolib", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(ROOT / "topolib", project / "topolib", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(ROOT / "topontology.py", project / "topontology.py")
             graph = ROOT / "tests/fixtures/graph.json"
@@ -559,7 +571,8 @@ class ConftestTests(unittest.TestCase):
         stub.UsageError = UsageError
         saved_pytest = sys.modules.get("pytest")
         saved_module = sys.modules.get("knowledgegraph")
-        saved_otl = sys.modules.get("ontautology_graphs")
+        saved_otl = sys.modules.get("tautolib.ontautology_graphs")
+        saved_package = sys.modules.get("tautolib")
         saved_path = list(sys.path)
         sys.modules["pytest"] = stub
         try:
@@ -579,10 +592,12 @@ class ConftestTests(unittest.TestCase):
                     otl = root / "OnTautoLogy"
                     _touch(onto / MARKER, "marker = True\n")
                     _touch(tax / TABLE, "{}\n")
+                    _touch(otl / "tautolib/__init__.py", "")
                     _touch(otl / onto_path.OTL_MARKER, "")
                     anchor = _touch(root / "app" / "tool.py", "")
                     sys.modules.pop("knowledgegraph", None)
-                    sys.modules.pop("ontautology_graphs", None)
+                    sys.modules.pop("tautolib.ontautology_graphs", None)
+                    sys.modules.pop("tautolib", None)
                     found = module.activate(anchor)
                     self.assertEqual(found["ONTO"], onto.resolve())
                     self.assertEqual(found["TaxOntOy"], tax.resolve())
@@ -605,9 +620,13 @@ class ConftestTests(unittest.TestCase):
             else:
                 sys.modules["knowledgegraph"] = saved_module
             if saved_otl is None:
-                sys.modules.pop("ontautology_graphs", None)
+                sys.modules.pop("tautolib.ontautology_graphs", None)
             else:
-                sys.modules["ontautology_graphs"] = saved_otl
+                sys.modules["tautolib.ontautology_graphs"] = saved_otl
+            if saved_package is None:
+                sys.modules.pop("tautolib", None)
+            else:
+                sys.modules["tautolib"] = saved_package
 
 
 def _run_script(script, args, env):

@@ -21,9 +21,9 @@ ONTO と TaxOntOy と OnTautoLogy の場所は `topolib/onto_path.py` だけが�
 
 1. 明示の `--onto-root` / `--taxontoy-root` / `--otl-root`
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
-3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`knowledgegraph.py`、`otl-relations.json`、`ontautology_graphs.py`）のある checkout を探します
+3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`knowledgegraph.py`、`otl-relations.json`、`tautolib/ontautology_graphs.py`）のある checkout を探します
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を位置引数か `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を位置引数か `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
 
 ```sh
 python -S topontology.py audit.json audit
@@ -72,7 +72,7 @@ JSON はキー順を固定した一つの文書です。`--format canonical` と
 
 ## OnTautoLogy のグラフ手続き
 
-閉路の基底、往復の畳み込み、単一故障点、集合被覆、ピンの遅れは OnTautoLogy の `ontautology_graphs.py` を呼びます。アルゴリズムはこちらでは書きません。端点や関係名が空でない文字列でない辺が一つでもあるときは、その呼び出しをせず、数値の `1` と文字列の `"1"` を同じ頂点にしません。
+閉路の基底、往復の畳み込み、単一故障点、集合被覆、ピンの遅れは OnTautoLogy の `tautolib/ontautology_graphs.py` を呼びます。アルゴリズムはこちらでは書きません。端点や関係名が空でない文字列でない辺が一つでもあるときは、その呼び出しをせず、数値の `1` と文字列の `"1"` を同じ頂点にしません。
 
 `direction` が `mutual` または `undirected` の往復は `collapse_reciprocal` で畳みます。落とされた辺と、残った逆向きを `collapsed_edges` に残します。`forward` と `directed`、表に無い関係、`schema` の無い表は畳みません。分類の指標と `cycle_basis` と `spof` は畳んだあとの辺で計算します。
 
