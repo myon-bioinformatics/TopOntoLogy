@@ -41,7 +41,7 @@ class ScriptsDescribeThemselves(unittest.TestCase):
 class SharedJUnitHandoffTests(unittest.TestCase):
     def test_native_junit_preserves_stdlib_gate_and_failure_handoff(self):
         job = fleet.workflow_job(ROOT, "test")
-        self.assertIn("- run: uv run --no-project python -S -m unittest discover -s tests -v", job)
+        self.assertIn("run: uv run --no-project python -S -m unittest discover -s tests -v", job)
         self.assertIn("id: stdlib", job)
         self.assertIn("if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}", job)
         self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest -q tests --junitxml=reports/junit.xml", job)
