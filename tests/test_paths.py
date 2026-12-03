@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import types
@@ -17,7 +16,7 @@ from unittest.mock import patch
 import _clear_roots
 import topontology
 from topolib import onto_path
-from test_topontology import ROOT, _traced_command, run_cli
+from test_topontology import ROOT, Command, _traced_command, run_cli, run_command
 
 MARKER = "knowledgegraph.py"
 TABLE = "otl-relations.json"
@@ -413,8 +412,8 @@ class CliResolutionTests(unittest.TestCase):
                 onto_path.TAXONTOY_ENV: bad,
                 onto_path.OTL_ENV: bad,
             })
-            completed = subprocess.run(
-                [sys.executable, "-S", "-c",
+            completed = run_command(
+                Command((sys.executable, "-S", "-c",
                  "import os, sys\n"
                  "os.environ['ONTO_ROOT'] = sys.argv[1]\n"
                  "os.environ['TAXONTOY_ROOT'] = sys.argv[1]\n"
@@ -423,12 +422,8 @@ class CliResolutionTests(unittest.TestCase):
                  "import _clear_roots\n"
                  "import topontology\n"
                  "print(topontology.__version__)\n",
-                 bad, str(ROOT / "tests")],
-                cwd=ROOT,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
+                 bad, str(ROOT / "tests"))),
+                cwd=ROOT, env=env,
             )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn(topontology.__version__, completed.stdout)
@@ -638,14 +633,7 @@ def _run_script(script, args, env):
             merged.pop(key, None)
         else:
             merged[key] = value
-    completed = subprocess.run(
-        _traced_command(script, args, merged),
-        cwd=ROOT,
-        env=merged,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = run_command(_traced_command(script, args, merged), cwd=ROOT, env=merged)
     return completed.returncode, completed.stdout, completed.stderr
 
 
