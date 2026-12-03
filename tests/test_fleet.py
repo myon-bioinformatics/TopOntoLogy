@@ -44,7 +44,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("run: uv run --no-project python -S -m unittest discover -s tests -v", job)
         self.assertIn("id: stdlib", job)
         self.assertIn("if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}", job)
-        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest --noconftest -q tests --junitxml=reports/junit.xml", job)
+        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml", job)
         self.assertNotIn("continue-on-error: true", job)
         upload = job.split("name: Preserve raw JUnit (including failed tests)", 1)[1]
         self.assertIn("if: ${{ !cancelled() }}", upload)
@@ -59,3 +59,10 @@ class SharedJUnitHandoffTests(unittest.TestCase):
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
             self.assertIn(expected, collector)
         self.assertNotIn(": write", collector)
+
+
+class ParityDependencyTests(unittest.TestCase):
+    def test_parity_uses_fixed_reviewed_package_layout(self):
+        workflow = (ROOT / ".github/workflows/python-result-parity.yml").read_text(encoding="utf-8")
+        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: c353ce29c18bdd6e2ceaa00602ea8cf4c992e030\n          path: .parity/OnTautoLogy", workflow)
+        self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", workflow)
