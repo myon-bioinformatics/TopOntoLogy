@@ -36,3 +36,26 @@ class ScriptsDescribeThemselves(unittest.TestCase):
         # 📦 vendored modules load by path under a repo-unique name (cli_args README: Loading a vendored copy)
         # CI checks out ONTO / TaxOntOy / OnTautoLogy under the workspace (ci.yml); they are not this repo's sources
         self.assertEqual(fleet.check_no_vendor_package_imports(ROOT, skip=('ONTO', 'TaxOntOy', 'OnTautoLogy')), [])
+
+
+class SharedJUnitHandoffTests(unittest.TestCase):
+    def test_native_junit_preserves_stdlib_gate_and_failure_handoff(self):
+        job = fleet.workflow_job(ROOT, "test")
+        self.assertIn("- run: uv run --no-project python -S -m unittest discover -s tests -v", job)
+        self.assertIn("id: stdlib", job)
+        self.assertIn("if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}", job)
+        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest -q tests --junitxml=reports/junit.xml", job)
+        self.assertNotIn("continue-on-error: true", job)
+        upload = job.split("name: Preserve raw JUnit (including failed tests)", 1)[1]
+        self.assertIn("if: ${{ !cancelled() }}", upload)
+        self.assertIn("name: junit-py${{ matrix.python }}", upload)
+        self.assertIn("path: reports/junit.xml", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("retention-days: 14", upload)
+        collector = fleet.workflow_job(ROOT, "failure-identity")
+        for expected in ("needs: test", "if: ${{ !cancelled() }}",
+                         "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
+                         "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
+                         "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
+            self.assertIn(expected, collector)
+        self.assertNotIn(": write", collector)
