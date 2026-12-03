@@ -1,9 +1,9 @@
 """Hand-computed graphs for class metrics, comparison, and deterministic CLI output."""
 import hashlib
+import importlib.util
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +16,13 @@ from topolib import onto_path, topology
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "topontology.py"
+
+# Load the exact enrolled provider under a repository-specific module name.
+_spec = importlib.util.spec_from_file_location("topontology_cli_args", ROOT / "vendor/cli_args.py")
+_cli_args = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _cli_args
+_spec.loader.exec_module(_cli_args)
+Command, run_command = _cli_args.Command, _cli_args.run_command
 
 CONCEPTS = {
     "narrower": "hierarchy",
@@ -49,7 +56,7 @@ def _traced_command(script, args, env):
     PYTHONPATH for the child instead of being imported as a site customization.
     """
     if not env.get("COVERAGE_PROCESS_START"):
-        return [sys.executable, "-S", str(script), *args]
+        return Command((sys.executable, "-S", str(script), *args))
     import coverage
     package_root = str(Path(coverage.__file__).resolve().parent.parent)
     env["PYTHONPATH"] = package_root + os.pathsep + env.get("PYTHONPATH", "")
@@ -60,7 +67,7 @@ def _traced_command(script, args, env):
         "sys.argv = sys.argv[1:]\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )
-    return [sys.executable, "-S", "-c", bootstrap, str(script), *args]
+    return Command((sys.executable, "-S", "-c", bootstrap, str(script), *args))
 
 
 def run_cli(*args, env=None):
@@ -71,14 +78,7 @@ def run_cli(*args, env=None):
                 merged.pop(key, None)
             else:
                 merged[key] = value
-    completed = subprocess.run(
-        _traced_command(SCRIPT, args, merged),
-        cwd=ROOT,
-        env=merged,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = run_command(_traced_command(SCRIPT, args, merged), cwd=ROOT, env=merged)
     return completed.returncode, completed.stdout, completed.stderr
 
 
@@ -338,13 +338,9 @@ class CliTests(unittest.TestCase):
 
     def test_topology_script_is_not_a_second_command(self):
         traced_env = os.environ.copy()
-        completed = subprocess.run(
+        completed = run_command(
             _traced_command(ROOT / "topolib/topology.py", [], traced_env),
-            cwd=ROOT,
-            env=traced_env,
-            capture_output=True,
-            text=True,
-            check=False,
+            cwd=ROOT, env=traced_env,
         )
         self.assertEqual(completed.returncode, 2)
         self.assertIn("topontology.py", completed.stderr)

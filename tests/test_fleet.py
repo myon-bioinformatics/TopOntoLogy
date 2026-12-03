@@ -7,12 +7,16 @@ ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("topontology_fleet_check", ROOT / "vendor/fleet_check.py")
 fleet = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fleet)
-ACCEPTED = {"vendor/fleet_check.py"}  # 🔁 locked destinations; they follow main
+ACCEPTED = {"vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"}  # 🔁 locked destinations; they follow main
 
 
 class VendorLock(unittest.TestCase):
     def test_fleet_check_is_the_accepted_parent_commit(self):
-        fleet.check_lock(ROOT, sources={"vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py")})
+        fleet.check_lock(ROOT, sources={
+            "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
+            "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
+            "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
+        })
 
 
 # 🧰 Scripts: 📝 each one describes itself and ⌨️ one that reads sys.argv declares its arguments (argparse /
