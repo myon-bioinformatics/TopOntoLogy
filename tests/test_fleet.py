@@ -52,8 +52,13 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("path: reports/junit.xml", upload)
         self.assertIn("if-no-files-found: error", upload)
         self.assertIn("retention-days: 14", upload)
+        self.assertFalse((ROOT / ".github/workflows/python-result-parity.yml").exists())
+        parity = fleet.workflow_job(ROOT, "python-result-parity")
+        self.assertIn("github.event_name == 'pull_request' || github.event_name == 'push'", parity)
+        self.assertIn('candidate-versions: "3.12"', parity)
+        self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", parity)
         collector = fleet.workflow_job(ROOT, "failure-identity")
-        for expected in ("needs: test", "if: ${{ !cancelled() }}",
+        for expected in ("needs: [test, python-result-parity]", "if: ${{ !cancelled() }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
                          "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
@@ -63,6 +68,6 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 
 class ParityDependencyTests(unittest.TestCase):
     def test_parity_uses_fixed_reviewed_package_layout(self):
-        workflow = (ROOT / ".github/workflows/python-result-parity.yml").read_text(encoding="utf-8")
+        workflow = fleet.workflow_job(ROOT, "python-result-parity")
         self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: c353ce29c18bdd6e2ceaa00602ea8cf4c992e030\n          path: .parity/OnTautoLogy", workflow)
         self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", workflow)
