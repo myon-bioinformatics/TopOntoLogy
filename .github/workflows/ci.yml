@@ -62,9 +62,10 @@ jobs:
       - name: Standard-library tests
         id: stdlib
         run: uv run --no-project python -S -m unittest discover -s tests -v
+      # Mirror standalone unittest discovery; root conftest is for optional sibling checkouts.
       - name: Publish native JUnit from the test suite
         if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}
-        run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 python -m pytest -q tests --junitxml=reports/junit.xml
+        run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 python -m pytest --noconftest -q tests --junitxml=reports/junit.xml
       - name: Inference finds the checkouts with no env vars
         run: |
           set -euo pipefail

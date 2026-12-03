@@ -44,7 +44,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("run: uv run --no-project python -S -m unittest discover -s tests -v", job)
         self.assertIn("id: stdlib", job)
         self.assertIn("if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}", job)
-        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest -q tests --junitxml=reports/junit.xml", job)
+        self.assertIn("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1 python -m pytest --noconftest -q tests --junitxml=reports/junit.xml", job)
         self.assertNotIn("continue-on-error: true", job)
         upload = job.split("name: Preserve raw JUnit (including failed tests)", 1)[1]
         self.assertIn("if: ${{ !cancelled() }}", upload)
