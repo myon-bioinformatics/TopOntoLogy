@@ -16,3 +16,6 @@ topontology = "topontology:main"
 [tool.setuptools]
 py-modules = ["topontology"]
 packages = ["topolib"]
+
+[tool.setuptools.package-data]
+topolib = ["checkout-roots.json", "ONTO-LICENSE"]
