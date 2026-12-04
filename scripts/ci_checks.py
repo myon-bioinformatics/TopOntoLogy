@@ -133,7 +133,7 @@ def cmd_taxontoy_table(root: Path) -> int:
     neg = subprocess.run([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", str(table_path), "properties", "--format", "canonical",
-    ], cwd=root, capture=True, text=True)
+    ], cwd=root, capture_output=True, text=True)
     if neg.returncode == 0:
         raise SystemExit("properties was accepted as a profile")
     assert "unknown profile: properties" in neg.stderr
