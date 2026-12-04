@@ -60,9 +60,12 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         parity = fleet.workflow_job(ROOT, "python-result-parity")
         self.assertIn("github.event_name == 'pull_request' || github.event_name == 'push'", parity)
         self.assertIn('candidate-versions: "3.12"', parity)
-        self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", parity)
+        self.assertIn("compare-python-results@main", parity)
+        lint = fleet.workflow_job(ROOT, "actionlint")
+        self.assertIn("reusable-actionlint.yml@main", lint)
+        self.assertIn("enforce-rfp: true", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
-        for expected in ("needs: [test, python-result-parity]", "if: ${{ !cancelled() }}",
+        for expected in ("needs: [test, actionlint, python-result-parity]", "if: ${{ !cancelled() }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
                          "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
@@ -71,7 +74,11 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 
 
 class ParityDependencyTests(unittest.TestCase):
-    def test_parity_uses_fixed_reviewed_package_layout(self):
+    def test_parity_uses_main_sibling_checkouts_and_declarative_ci_scripts(self):
         workflow = fleet.workflow_job(ROOT, "python-result-parity")
-        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: c353ce29c18bdd6e2ceaa00602ea8cf4c992e030\n          path: .parity/OnTautoLogy", workflow)
-        self.assertIn("compare-python-results@3436156b038bbd611d3f21332a7273b470968e87", workflow)
+        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: .parity/OnTautoLogy", workflow)
+        self.assertIn("compare-python-results@main", workflow)
+        ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for subcommand in ("inference", "regenerate", "taxontoy-table", "coverage", "follow-main-check"):
+            self.assertIn(f"scripts/ci_checks.py {subcommand}", ci_text)
+

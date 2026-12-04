@@ -1,0 +1,217 @@
+"""Declarative CI entry points for TopOntoLogy inference, regeneration, coverage, and follow-main checks."""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _run(args: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None,
+         capture: bool = False, allowed_codes: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
+    result = subprocess.run(args, cwd=cwd, env=env, capture_output=capture, text=not capture)
+    if result.returncode not in allowed_codes:
+        if capture and result.stderr:
+            sys.stderr.buffer.write(result.stderr)
+        raise SystemExit(result.returncode)
+    return result
+
+
+def _compare_files(committed: Path, generated: Path) -> None:
+    old_lines = committed.read_text(encoding="utf-8").splitlines(keepends=True)
+    new_lines = generated.read_text(encoding="utf-8").splitlines(keepends=True)
+    diff = list(difflib.unified_diff(old_lines, new_lines, fromfile=str(committed), tofile=str(generated)))
+    if diff:
+        sys.stdout.writelines(diff)
+        raise SystemExit(1)
+
+
+def cmd_inference(root: Path) -> int:
+    """Verify sibling checkout inference with env vars cleared, then run unittest."""
+    clean_env = os.environ.copy()
+    for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
+        clean_env.pop(key, None)
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "inferred.json"
+        res = _run([
+            sys.executable, "-S", str(root / "topontology.py"),
+            "tests/fixtures/graph.json", "concepts", "--format", "canonical",
+        ], cwd=root, env=clean_env, capture=True)
+        out_path.write_bytes(res.stdout)
+        report = json.loads(out_path.read_text(encoding="utf-8"))
+        table = (root / "TaxOntOy/otl-relations.json").read_bytes()
+        assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json")
+        assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
+        assert report["provenance"]["profile"] == "concepts"
+        assert report["classes"]["hierarchy"]["independent_cycles"] == 1
+        assert report["unclassified_edges"] == 1
+    _run([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=root, env=clean_env)
+    return 0
+
+
+def cmd_regenerate(root: Path) -> int:
+    """Regenerate expected outputs and fail on any diff against committed expectations."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        cases: list[tuple[str, list[str]]] = [
+            ("summary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical"]),
+            ("hierarchy.mmd", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "mermaid", "--class", "hierarchy"]),
+            ("compare.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical"]),
+            ("anomalies.json", ["tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo", "--anomalies", "--format", "canonical"]),
+            ("boundary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked", "--format", "canonical"]),
+            ("series.json", ["series", "tests/fixtures/classes.json", "demo", "--snapshot", "one=tests/fixtures/series-one.json", "--snapshot", "two=tests/fixtures/series-two.json", "--snapshot", "three=tests/fixtures/series-three.json", "--format", "canonical"]),
+            ("series-locks.json", [
+                "series", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock",
+                "--snapshot", "c8184924634965e38c89420c61ef8f3c14a6e2ff=tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json",
+                "--snapshot", "37950ed9ecc10ee0d65dea57fa8223cbb711367c=tests/fixtures/aoi-history/37950ed9ecc10ee0d65dea57fa8223cbb711367c.json",
+                "--snapshot", "bf753d89f797c534292b09bad631ed24d1a9af5a=tests/fixtures/aoi-history/bf753d89f797c534292b09bad631ed24d1a9af5a.json",
+                "--snapshot", "b4d91f117729396c9443a7f86f587ec46f6347f7=tests/fixtures/aoi-history/b4d91f117729396c9443a7f86f587ec46f6347f7.json",
+                "--snapshot", "673fc7b11d94ccad16740c0998683618f2e86254=tests/fixtures/aoi-history/673fc7b11d94ccad16740c0998683618f2e86254.json",
+                "--snapshot", "014afdc6063b8db17135731b24c624e19d3c410f=tests/fixtures/aoi-history/014afdc6063b8db17135731b24c624e19d3c410f.json",
+                "--snapshot", "44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143=tests/fixtures/aoi-history/44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143.json",
+                "--format", "canonical",
+            ]),
+            ("excluded.json", ["excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit", "--format", "canonical"]),
+            ("vendor-lock.json", ["tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock", "--format", "canonical"]),
+            ("impact.json", [
+                "impact",
+                "--lock", "myon-bioinformatics/Aoi=tests/fixtures/aoi-locks/aoi.json",
+                "--lock", "myon-bioinformatics/BlueProbe=tests/fixtures/aoi-locks/blueprobe.json",
+                "--lock", "myon-bioinformatics/DRAgoWing=tests/fixtures/aoi-locks/dragowing.json",
+                "--lock", "myon-bioinformatics/NagoyAction=tests/fixtures/aoi-locks/nagoyaction.json",
+                "--lock", "myon-bioinformatics/PythDRagoras=tests/fixtures/aoi-locks/pythdragoras.json",
+                "--lock", "myon-bioinformatics/QueRyu=tests/fixtures/aoi-locks/queryu.json",
+                "--lock", "myon-bioinformatics/SakAnalytics=tests/fixtures/aoi-locks/sakanalytics.json",
+                "--format", "canonical",
+            ]),
+            ("siblings-declared.json", ["tests/fixtures/siblings/aoi.py", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "aoi-siblings", "--format", "canonical"]),
+            ("siblings-imports.json", ["tests/fixtures/siblings/py-imports.json", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "py-imports", "--format", "canonical"]),
+            ("siblings-deps.json", [
+                "deps",
+                "--declared", "tests/fixtures/siblings/aoi.py",
+                "--import-map", "tests/fixtures/siblings/import-map.json",
+                "--source", "dragowing=tests/fixtures/siblings/dragowing",
+                "--source", "queryu=tests/fixtures/siblings/queryu",
+                "--format", "canonical",
+            ]),
+        ]
+        for filename, cli_args in cases:
+            res = _run([sys.executable, "-S", str(root / "topontology.py"), *cli_args], cwd=root, capture=True)
+            generated = out / filename
+            generated.write_bytes(res.stdout)
+            _compare_files(root / "tests/expected" / filename, generated)
+    return 0
+
+
+def cmd_taxontoy_table(root: Path) -> int:
+    """Verify classification using the sibling TaxOntOy table and negative profile rejection."""
+    table_path = root / "TaxOntOy/otl-relations.json"
+    res = _run([
+        sys.executable, "-S", str(root / "topontology.py"),
+        "tests/fixtures/graph.json", str(table_path), "concepts", "--format", "canonical",
+    ], cwd=root, capture=True)
+    report = json.loads(res.stdout)
+    assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table_path.read_bytes()).hexdigest()
+    assert report["tool"]["name"] == "topontology"
+    row = report["classes"]["hierarchy"]
+    assert row["weakly_connected_components"]["count"] == 1
+    assert row["independent_cycles"] == 1
+    assert row["independent_cycles"] == row["edges"] - row["incident_nodes"] + row["weakly_connected_components"]["count"]
+    assert report["classes"]["similarity"]["edges"] == 1
+    assert report["classes"]["similarity"]["independent_cycles"] == 0
+    assert len(report["collapsed_edges"]) == 1
+    assert report["unclassified_edges"] == 1
+
+    neg = subprocess.run([
+        sys.executable, "-S", str(root / "topontology.py"),
+        "tests/fixtures/graph.json", str(table_path), "properties", "--format", "canonical",
+    ], cwd=root, capture_output=True, text=True)
+    if neg.returncode == 0:
+        raise SystemExit("properties was accepted as a profile")
+    assert "unknown profile: properties" in neg.stderr
+    return 0
+
+
+def cmd_coverage(root: Path) -> int:
+    """Measure statement and branch coverage including CLI subprocesses and require 100%."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        coveragerc = tmp_dir / "coveragerc.ini"
+        coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nparallel = true\nrelative_files = true\n", encoding="utf-8")
+        env = os.environ.copy()
+        env["COVERAGE_PROCESS_START"] = str(coveragerc)
+        _run([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, env=env)
+        _run([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)], cwd=root, env=env)
+        cov_json = tmp_dir / "coverage.json"
+        _run([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)], cwd=root, env=env)
+        report = json.loads(cov_json.read_text(encoding="utf-8"))
+
+        def check(kind: str, executed: int, excluded: int, unexecuted: int, total: int) -> None:
+            print(f"{kind} executed={executed} excluded={excluded} unexecuted={unexecuted} total={total}")
+            if executed + excluded + unexecuted != total or unexecuted != 0 or excluded != 0:
+                raise SystemExit(f"{kind} coverage gap")
+
+        sex = sexc = sun = stot = bex = bexc = bun = btot = 0
+        for info in report["files"].values():
+            summary = info["summary"]
+            sex += summary["covered_lines"]
+            sexc += summary["excluded_lines"]
+            sun += summary["missing_lines"]
+            stot += summary["num_statements"] + summary["excluded_lines"]
+            covered_branches = summary.get("covered_branches", summary["num_branches"] - summary["missing_branches"])
+            bex += covered_branches
+            bexc += summary.get("excluded_branches", 0)
+            bun += summary["missing_branches"]
+            btot += summary["num_branches"] + summary.get("excluded_branches", 0)
+        check("statements", sex, sexc, sun, stot)
+        check("branches", bex, bexc, bun, btot)
+    return 0
+
+
+import shutil
+
+
+def cmd_follow_main_check(root: Path) -> int:
+    """Clone sibling checkouts next to the repository root without dirtying it and run unittest."""
+    parent = root.parent
+    for repository in ("ONTO", "TaxOntOy", "OnTautoLogy"):
+        dest = parent / repository
+        if dest.exists():
+            shutil.rmtree(dest)
+        _run(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)], cwd=root)
+    _run([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=root)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("inference", help="Verify sibling checkout inference without env vars.")
+    sub.add_parser("regenerate", help="Regenerate tests/expected outputs and fail on drift.")
+    sub.add_parser("taxontoy-table", help="Verify TaxOntOy table classification and unknown-profile rejection.")
+    sub.add_parser("coverage", help="Run branch/statement coverage including subprocesses.")
+    sub.add_parser("follow-main-check", help="Clone sibling repos next to root and run unittest.")
+    args = parser.parse_args(argv)
+    if args.command == "inference":
+        return cmd_inference(ROOT)
+    if args.command == "regenerate":
+        return cmd_regenerate(ROOT)
+    if args.command == "taxontoy-table":
+        return cmd_taxontoy_table(ROOT)
+    if args.command == "coverage":
+        return cmd_coverage(ROOT)
+    if args.command == "follow-main-check":
+        return cmd_follow_main_check(ROOT)
+    raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

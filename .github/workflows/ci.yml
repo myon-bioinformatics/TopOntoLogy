@@ -26,17 +26,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: 3e4d2ddd149777260bbd1cb4f53e8f3bdf787e31
+          ref: main
           path: .parity/ONTO
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/OnTautoLogy
-          ref: c353ce29c18bdd6e2ceaa00602ea8cf4c992e030
+          ref: main
           path: .parity/OnTautoLogy
           persist-credentials: false
       - name: Compare Python 3.15 and 3.12 results
-        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/compare-python-results@3436156b038bbd611d3f21332a7273b470968e87
+        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/compare-python-results@main
         env:
           ONTO_ROOT: ${{ github.workspace }}/.parity/ONTO
           OTL_ROOT: ${{ github.workspace }}/.parity/OnTautoLogy
@@ -89,7 +89,7 @@ jobs:
           fetch-depth: 1
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.13.9"
+          version: latest
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
       - name: Standard-library tests
         id: stdlib
@@ -99,134 +99,13 @@ jobs:
         if: ${{ !cancelled() && (steps.stdlib.outcome == 'success' || steps.stdlib.outcome == 'failure') }}
         run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 python -m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml
       - name: Inference finds the checkouts with no env vars
-        run: |
-          set -euo pipefail
-          unset ONTO_ROOT TAXONTOY_ROOT OTL_ROOT PYTHONPATH
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json concepts --format canonical > "$RUNNER_TEMP/inferred.json"
-          uv run --no-project python -S - "$RUNNER_TEMP/inferred.json" <<'PY'
-          import hashlib
-          import json
-          import sys
-          from pathlib import Path
-          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          table = Path("TaxOntOy/otl-relations.json").read_bytes()
-          assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json")
-          assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
-          assert report["provenance"]["profile"] == "concepts"
-          assert report["classes"]["hierarchy"]["independent_cycles"] == 1
-          assert report["unclassified_edges"] == 1
-          PY
-          uv run --no-project python -S -m unittest discover -s tests -q
+        run: uv run --no-project python -S scripts/ci_checks.py inference
       - name: Regenerated output matches the committed files
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/regen"
-          mkdir -p "$out"
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json tests/fixtures/classes.json demo --format canonical > "$out/summary.json"
-          diff -u tests/expected/summary.json "$out/summary.json"
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json tests/fixtures/classes.json demo --format mermaid --class hierarchy > "$out/hierarchy.mmd"
-          diff -u tests/expected/hierarchy.mmd "$out/hierarchy.mmd"
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json tests/fixtures/classes.json demo --compare tests/fixtures/graph-extended.json --format canonical > "$out/compare.json"
-          diff -u tests/expected/compare.json "$out/compare.json"
-          uv run --no-project python -S topontology.py tests/fixtures/sigma-star.json tests/fixtures/sigma-classes.json demo --anomalies --format canonical > "$out/anomalies.json"
-          diff -u tests/expected/anomalies.json "$out/anomalies.json"
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json tests/fixtures/classes.json demo --merge hierarchy --merge similarity --into linked --format canonical > "$out/boundary.json"
-          diff -u tests/expected/boundary.json "$out/boundary.json"
-          uv run --no-project python -S topontology.py series tests/fixtures/classes.json demo --snapshot one=tests/fixtures/series-one.json --snapshot two=tests/fixtures/series-two.json --snapshot three=tests/fixtures/series-three.json --format canonical > "$out/series.json"
-          diff -u tests/expected/series.json "$out/series.json"
-          uv run --no-project python -S topontology.py series tests/fixtures/vendor-classes.json demo --graph-format vendor-lock \
-            --snapshot c8184924634965e38c89420c61ef8f3c14a6e2ff=tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json \
-            --snapshot 37950ed9ecc10ee0d65dea57fa8223cbb711367c=tests/fixtures/aoi-history/37950ed9ecc10ee0d65dea57fa8223cbb711367c.json \
-            --snapshot bf753d89f797c534292b09bad631ed24d1a9af5a=tests/fixtures/aoi-history/bf753d89f797c534292b09bad631ed24d1a9af5a.json \
-            --snapshot b4d91f117729396c9443a7f86f587ec46f6347f7=tests/fixtures/aoi-history/b4d91f117729396c9443a7f86f587ec46f6347f7.json \
-            --snapshot 673fc7b11d94ccad16740c0998683618f2e86254=tests/fixtures/aoi-history/673fc7b11d94ccad16740c0998683618f2e86254.json \
-            --snapshot 014afdc6063b8db17135731b24c624e19d3c410f=tests/fixtures/aoi-history/014afdc6063b8db17135731b24c624e19d3c410f.json \
-            --snapshot 44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143=tests/fixtures/aoi-history/44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143.json \
-            --format canonical > "$out/series-locks.json"
-          diff -u tests/expected/series-locks.json "$out/series-locks.json"
-          uv run --no-project python -S topontology.py excluded tests/fixtures/excluded-graph.json tests/fixtures/excluded-relations.json audit --format canonical > "$out/excluded.json"
-          diff -u tests/expected/excluded.json "$out/excluded.json"
-          uv run --no-project python -S topontology.py tests/fixtures/vendor-lock.json tests/fixtures/vendor-classes.json demo --graph-format vendor-lock --format canonical > "$out/vendor-lock.json"
-          diff -u tests/expected/vendor-lock.json "$out/vendor-lock.json"
-          uv run --no-project python -S topontology.py impact \
-            --lock myon-bioinformatics/Aoi=tests/fixtures/aoi-locks/aoi.json \
-            --lock myon-bioinformatics/BlueProbe=tests/fixtures/aoi-locks/blueprobe.json \
-            --lock myon-bioinformatics/DRAgoWing=tests/fixtures/aoi-locks/dragowing.json \
-            --lock myon-bioinformatics/NagoyAction=tests/fixtures/aoi-locks/nagoyaction.json \
-            --lock myon-bioinformatics/PythDRagoras=tests/fixtures/aoi-locks/pythdragoras.json \
-            --lock myon-bioinformatics/QueRyu=tests/fixtures/aoi-locks/queryu.json \
-            --lock myon-bioinformatics/SakAnalytics=tests/fixtures/aoi-locks/sakanalytics.json \
-            --format canonical > "$out/impact.json"
-          diff -u tests/expected/impact.json "$out/impact.json"
-          uv run --no-project python -S topontology.py tests/fixtures/siblings/aoi.py tests/fixtures/sibling-classes.json siblings --graph-format aoi-siblings --format canonical > "$out/siblings-declared.json"
-          diff -u tests/expected/siblings-declared.json "$out/siblings-declared.json"
-          uv run --no-project python -S topontology.py tests/fixtures/siblings/py-imports.json tests/fixtures/sibling-classes.json siblings --graph-format py-imports --format canonical > "$out/siblings-imports.json"
-          diff -u tests/expected/siblings-imports.json "$out/siblings-imports.json"
-          uv run --no-project python -S topontology.py deps \
-            --declared tests/fixtures/siblings/aoi.py \
-            --import-map tests/fixtures/siblings/import-map.json \
-            --source dragowing=tests/fixtures/siblings/dragowing \
-            --source queryu=tests/fixtures/siblings/queryu \
-            --format canonical > "$out/siblings-deps.json"
-          diff -u tests/expected/siblings-deps.json "$out/siblings-deps.json"
+        run: uv run --no-project python -S scripts/ci_checks.py regenerate
       - name: Pinned TaxOntOy table classifies the fixture
-        run: |
-          set -euo pipefail
-          uv run --no-project python -S topontology.py tests/fixtures/graph.json "$GITHUB_WORKSPACE/TaxOntOy/otl-relations.json" concepts --format canonical > "$RUNNER_TEMP/too.json"
-          uv run --no-project python -S - "$RUNNER_TEMP/too.json" <<'PY'
-          import hashlib
-          import json
-          import sys
-          from pathlib import Path
-          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          table = Path("TaxOntOy/otl-relations.json").read_bytes()
-          assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
-          assert report["tool"]["name"] == "topontology"
-          row = report["classes"]["hierarchy"]
-          assert row["weakly_connected_components"]["count"] == 1
-          assert row["independent_cycles"] == 1
-          assert row["independent_cycles"] == row["edges"] - row["incident_nodes"] + row["weakly_connected_components"]["count"]
-          assert report["classes"]["similarity"]["edges"] == 1
-          assert report["classes"]["similarity"]["independent_cycles"] == 0
-          assert len(report["collapsed_edges"]) == 1
-          assert report["unclassified_edges"] == 1
-          PY
-          if uv run --no-project python -S topontology.py tests/fixtures/graph.json "$GITHUB_WORKSPACE/TaxOntOy/otl-relations.json" properties --format canonical > "$RUNNER_TEMP/properties.out" 2>"$RUNNER_TEMP/properties.err"; then
-            echo "properties was accepted as a profile" >&2
-            exit 1
-          fi
-          grep -q "unknown profile: properties" "$RUNNER_TEMP/properties.err"
+        run: uv run --no-project python -S scripts/ci_checks.py taxontoy-table
       - name: Coverage includes CLI subprocesses
-        run: |
-          set -euo pipefail
-          printf '%s\n' '[run]' 'branch = true' 'source = topontology,topolib' 'parallel = true' 'relative_files = true' > "$RUNNER_TEMP/coveragerc.ini"
-          export COVERAGE_PROCESS_START="$RUNNER_TEMP/coveragerc.ini"
-          uv run --no-project --with coverage==7.13.1 python -m coverage run --rcfile "$COVERAGE_PROCESS_START" -m unittest discover -s tests -v
-          uv run --no-project --with coverage==7.13.1 python -m coverage combine --rcfile "$COVERAGE_PROCESS_START"
-          uv run --no-project --with coverage==7.13.1 python -m coverage json --rcfile "$COVERAGE_PROCESS_START" -o "$RUNNER_TEMP/coverage.json"
-          uv run --no-project --with coverage==7.13.1 python -S - "$RUNNER_TEMP/coverage.json" <<'PY'
-          import json
-          import sys
-          report = json.load(open(sys.argv[1], encoding="utf-8"))
-          def check(kind, executed, excluded, unexecuted, total):
-              print(f"{kind} executed={executed} excluded={excluded} unexecuted={unexecuted} total={total}")
-              if executed + excluded + unexecuted != total or unexecuted != 0 or excluded != 0:
-                  raise SystemExit(f"{kind} coverage gap")
-          sex = sexc = sun = stot = bex = bexc = bun = btot = 0
-          for info in report["files"].values():
-              summary = info["summary"]
-              sex += summary["covered_lines"]
-              sexc += summary["excluded_lines"]
-              sun += summary["missing_lines"]
-              stot += summary["num_statements"] + summary["excluded_lines"]
-              covered_branches = summary.get("covered_branches", summary["num_branches"] - summary["missing_branches"])
-              bex += covered_branches
-              bexc += summary.get("excluded_branches", 0)
-              bun += summary["missing_branches"]
-              btot += summary["num_branches"] + summary.get("excluded_branches", 0)
-          check("statements", sex, sexc, sun, stot)
-          check("branches", bex, bexc, bun, btot)
-          PY
+        run: uv run --no-project --with coverage==7.13.1 python scripts/ci_checks.py coverage
 
       - name: Preserve raw JUnit (including failed tests)
         if: ${{ !cancelled() }}
@@ -237,8 +116,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  actionlint:
+    permissions:
+      contents: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
+    with:
+      enforce-rfp: true
+
   failure-identity:
-    needs: [test, python-result-parity]
+    needs: [test, actionlint, python-result-parity]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
@@ -259,10 +145,4 @@ jobs:
       contents: write
     with:
       node-version: "26"
-      check: |
-        # 🧪 the siblings sit next to the tree, where the tests find them: follow-main's guard stops a check that changes the repository
-        for repository in ONTO TaxOntOy OnTautoLogy; do
-          rm -rf "../$repository"
-          git clone -q --depth 1 "https://github.com/myon-bioinformatics/$repository" "../$repository"
-        done
-        uv run --no-project python -S -m unittest discover -s tests -q
+      check: uv run --no-project python -S scripts/ci_checks.py follow-main-check
