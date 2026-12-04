@@ -1,6 +1,5 @@
 """Hand-computed graphs for class metrics, comparison, and deterministic CLI output."""
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -12,17 +11,12 @@ from pathlib import Path
 
 import _clear_roots
 import topontology
-from topolib import onto_path
+from topolib import load_cli_args, onto_path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "topontology.py"
 
-# Load the exact enrolled provider under a repository-specific module name.
-_spec = importlib.util.spec_from_file_location("topontology_cli_args", ROOT / "vendor/cli_args.py")
-_cli_args = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _cli_args
-_spec.loader.exec_module(_cli_args)
-Command, run_command = _cli_args.Command, _cli_args.run_command
+cli_args = load_cli_args()
 
 CONCEPTS = {
     "narrower": "hierarchy",
@@ -56,7 +50,7 @@ def _traced_command(script, args, env):
     PYTHONPATH for the child instead of being imported as a site customization.
     """
     if not env.get("COVERAGE_PROCESS_START"):
-        return Command((sys.executable, "-S", str(script), *args))
+        return cli_args.Command((sys.executable, "-S", str(script), *args))
     import coverage
     package_root = str(Path(coverage.__file__).resolve().parent.parent)
     env["PYTHONPATH"] = package_root + os.pathsep + env.get("PYTHONPATH", "")
@@ -67,7 +61,7 @@ def _traced_command(script, args, env):
         "sys.argv = sys.argv[1:]\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )
-    return Command((sys.executable, "-S", "-c", bootstrap, str(script), *args))
+    return cli_args.Command((sys.executable, "-S", "-c", bootstrap, str(script), *args))
 
 
 def run_cli(*args, env=None):
@@ -78,7 +72,7 @@ def run_cli(*args, env=None):
                 merged.pop(key, None)
             else:
                 merged[key] = value
-    completed = run_command(_traced_command(SCRIPT, args, merged), cwd=ROOT, env=merged)
+    completed = cli_args.run_command(_traced_command(SCRIPT, args, merged), cwd=ROOT, env=merged)
     return completed.returncode, completed.stdout, completed.stderr
 
 

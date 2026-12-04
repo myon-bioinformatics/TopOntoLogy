@@ -2,17 +2,18 @@
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from runpy import run_path
 
 from test_paths import REAL_ONTO, REAL_OTL
 from test_topontology import ROOT
 
-relocation_probe = run_path(str(ROOT / "tests/xprobe.py"))["relocation_probe"]
+from topolib import load_cli_args
+
+cli_args = load_cli_args()
+xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
 
 
 class OntoRelocationTests(unittest.TestCase):
@@ -43,21 +44,22 @@ class OntoRelocationTests(unittest.TestCase):
             def observe(workspace, placements):
                 env = {k: v for k, v in os.environ.items() if k not in
                        ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH", "PYTHONHOME")}
-                result = subprocess.run([sys.executable, "-E", "-s", "-S",
+                result = cli_args.run_command_bytes(cli_args.Command([
+                    sys.executable, "-E", "-s", "-S",
                     str(placements["topontology.py"]), "tests/fixtures/graph.json",
                     "tests/fixtures/classes.json", "demo", "--format", "canonical",
-                    "--onto-root", "ONTO", "--otl-root", "OnTautoLogy"], cwd=workspace,
-                    env=env, capture_output=True, check=True, timeout=30)
+                    "--onto-root", "ONTO", "--otl-root", "OnTautoLogy"]), cwd=workspace,
+                    env=env, timeout=30)
                 self.assertEqual(json.loads(result.stdout)["classes"]["hierarchy"]["independent_cycles"], 1)
                 return result.stdout
 
-            result = relocation_probe(stage, layout, observe=observe, delete_files=legacy)
+            result = xprobe.relocation_probe(stage, layout, observe=observe, delete_files=legacy)
             self.assertEqual(result["status"], "pass", result)
             self.assertEqual(result["baseline_sha256"], result["candidate_sha256"])
             self.assertTrue(result["candidate_attempted"])
             self.assertEqual(result["mutation_plan"]["files_removed"], 3)
 
-            result = relocation_probe(stage, layout, observe=observe,
+            result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
             self.assertEqual(result["status"], "deletion_failed", result)
             resolver = stage / "topolib/onto_path.py"
@@ -67,6 +69,6 @@ class OntoRelocationTests(unittest.TestCase):
                 'ONTO_MODULES = ("ontolib.knowledgegraph",)', 'ONTO_MODULES = ("knowledgegraph",)')
             self.assertNotEqual(original, mutant)
             resolver.write_text(mutant, encoding="utf-8")
-            report = relocation_probe(stage, layout, observe=observe, delete_files=legacy)
+            report = xprobe.relocation_probe(stage, layout, observe=observe, delete_files=legacy)
             self.assertEqual(report["status"], "deletion_failed", report)
             self.assertTrue(report["candidate_attempted"])

@@ -1,13 +1,13 @@
 """🚢 Fleet contracts through the parent's shared checks (vendor/fleet_check.py): its locked bytes, and scripts."""
-import importlib.util
 import unittest
 from pathlib import Path
 
+from topolib import load_cli_args
+
 ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("topontology_fleet_check", ROOT / "vendor/fleet_check.py")
-fleet = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fleet)
-ACCEPTED = {"vendor/fleet_check.py", "vendor/cli_args.py", "vendor/cli_args-LICENSE"}  # 🔁 locked destinations; they follow main
+cli_args = load_cli_args()
+fleet = cli_args.load_vendored("topontology_fleet_check", ROOT / "vendor/fleet_check.py")
+ci_checks = cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_checks.py")
 
 
 class VendorLock(unittest.TestCase):
@@ -95,15 +95,104 @@ class ParityDependencyTests(unittest.TestCase):
 
 
 class CanonicalCommandTests(unittest.TestCase):
+    def test_one_provider_and_bootstrap_fail_closed(self):
+        import importlib.util
+        import sys
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import topolib
+        import test_topontology
+
+        name = "topontology_cli_args"
+        self.assertIs(load_cli_args(), cli_args)
+        self.assertIs(test_topontology.cli_args, cli_args)
+        self.assertIs(ci_checks.cli_args, cli_args)
+        for decoy in (SimpleNamespace(), SimpleNamespace(__file__=__file__)):
+            with patch.dict(sys.modules, {name: decoy}):
+                with self.assertRaisesRegex(ImportError, "different source"):
+                    load_cli_args()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules):
+            source = Path(tmp) / "vendor/cli_args.py"
+            source.parent.mkdir()
+            source.write_text("pass\n", encoding="utf-8")
+            sys.modules.pop(name, None)
+            with patch.object(topolib, "_ROOT", Path(tmp)):
+                for spec in (None, SimpleNamespace(loader=None)):
+                    with patch.object(importlib.util, "spec_from_file_location", return_value=spec):
+                        with self.assertRaisesRegex(ImportError, "cannot load"):
+                            load_cli_args()
+                    self.assertNotIn(name, sys.modules)
+                source.write_text("raise RuntimeError('broken provider')\n", encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "broken provider"):
+                    load_cli_args()
+                self.assertNotIn(name, sys.modules)
+                source.write_text("import sys\nsys.modules[__name__] = None\n", encoding="utf-8")
+                with self.assertRaisesRegex(ImportError, "registered identity"):
+                    load_cli_args()
+                self.assertNotIn(name, sys.modules)
+
+    def test_retired_loader_alias_is_detected(self):
+        xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
+        options = {"names": ("runpy.run_path",),
+                   "argument_patterns": ("cli_args.py", "*/cli_args.py", "*/xprobe.py"),
+                   "resolve_imports": True}
+        for path in ("scripts/ci_checks.py", "tests/test_topontology.py",
+                     "tests/test_fleet.py", "tests/test_onto_relocation.py"):
+            source = (ROOT / path).read_text(encoding="utf-8")
+            with self.subTest(path=path):
+                self.assertEqual(xprobe.python_call_references(source, **options), [])
+                mutant = source + '\nimport runpy as retired_probe\nretired_probe.run_path("vendor/cli_args.py")\n'
+                self.assertTrue(xprobe.python_call_references(mutant, **options))
+
+    def test_follow_main_checks_candidate_bytes_without_deleting_neighbours(self):
+        import sys
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "TopOntoLogy"
+            root.mkdir()
+            (root / "candidate.txt").write_text("pending update", encoding="utf-8")
+            (root / "untracked.txt").touch()
+            neighbour = parent / "ONTO"
+            neighbour.mkdir()
+            sentinel = neighbour / "uncommitted.txt"
+            sentinel.write_text("keep", encoding="utf-8")
+            calls = []
+
+            def run(command, **kwargs):
+                calls.append(command.argv)
+                candidate = Path(kwargs["cwd"])
+                self.assertNotEqual(candidate, root)
+                self.assertEqual((candidate / "candidate.txt").read_text(encoding="utf-8"), "pending update")
+                self.assertFalse((candidate / "untracked.txt").exists())
+                if command.argv[0] == "git":
+                    Path(command.argv[-1]).mkdir()
+                else:
+                    self.assertEqual(command.argv[0], sys.executable)
+                    for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
+                        self.assertTrue((candidate.parent / name).is_dir())
+                    self.assertNotIn("ONTO_ROOT", kwargs["env"])
+
+            with patch.object(cli_args, "run_command_bytes",
+                              return_value=SimpleNamespace(stdout=b"candidate.txt\0")), patch.object(
+                                  cli_args, "run_command", side_effect=run):
+                self.assertEqual(ci_checks.cmd_follow_main_check(root), 0)
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
+            self.assertFalse(Path(calls[0][-1]).exists())
+
     def test_ci_preserves_binary_results_and_allowed_status(self):
-        from runpy import run_path
         import subprocess
         import sys
-        module = run_path(str(ROOT / "scripts/ci_checks.py"))
-        self.assertNotIn("_run", module)
-        binary = module["run_command_bytes"]
-        self.assertIs(binary, module["_cli_args"]["run_command_bytes"])
-        command = module["Command"]([sys.executable, "-c",
+        self.assertFalse(hasattr(ci_checks, "_run"))
+        self.assertFalse(hasattr(ci_checks, "_cli_args"))
+        self.assertIs(ci_checks.cli_args, cli_args)
+        binary = cli_args.run_command_bytes
+        command = cli_args.Command([sys.executable, "-c",
             "import sys; sys.stdout.buffer.write(b'\\xff\\r\\n'); raise SystemExit(2)"])
         result = binary(command, allowed_codes=(0, 2))
         self.assertEqual(result.stdout, b"\xff\r\n")

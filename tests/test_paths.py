@@ -16,7 +16,7 @@ from unittest.mock import patch
 import _clear_roots
 import topontology
 from topolib import onto_path
-from test_topontology import ROOT, Command, _traced_command, run_cli, run_command
+from test_topontology import ROOT, cli_args, _traced_command, run_cli
 
 MARKER = "ontolib/knowledgegraph.py"
 MODULE = "ontolib.knowledgegraph"
@@ -448,8 +448,8 @@ class CliResolutionTests(unittest.TestCase):
                 onto_path.TAXONTOY_ENV: bad,
                 onto_path.OTL_ENV: bad,
             })
-            completed = run_command(
-                Command((sys.executable, "-S", "-c",
+            completed = cli_args.run_command(
+                cli_args.Command((sys.executable, "-S", "-c",
                  "import os, sys\n"
                  "os.environ['ONTO_ROOT'] = sys.argv[1]\n"
                  "os.environ['TAXONTOY_ROOT'] = sys.argv[1]\n"
@@ -670,7 +670,7 @@ def _run_script(script, args, env):
             merged.pop(key, None)
         else:
             merged[key] = value
-    completed = run_command(_traced_command(script, args, merged), cwd=ROOT, env=merged)
+    completed = cli_args.run_command(_traced_command(script, args, merged), cwd=ROOT, env=merged)
     return completed.returncode, completed.stdout, completed.stderr
 
 

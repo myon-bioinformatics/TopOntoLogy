@@ -12,13 +12,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from runpy import run_path
-
 ROOT = Path(__file__).resolve().parents[1]
-_cli_args = run_path(str(ROOT / "vendor/cli_args.py"))
-Command = _cli_args["Command"]
-run_command = _cli_args["run_command"]
-run_command_bytes = _cli_args["run_command_bytes"]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from topolib import load_cli_args
+
+cli_args = load_cli_args()
 
 
 def _compare_files(committed: Path, generated: Path) -> None:
@@ -37,7 +36,7 @@ def cmd_inference(root: Path) -> int:
         clean_env.pop(key, None)
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "inferred.json"
-        res = run_command_bytes(Command([
+        res = cli_args.run_command_bytes(cli_args.Command([
             sys.executable, "-S", str(root / "topontology.py"),
             "tests/fixtures/graph.json", "concepts", "--format", "canonical",
         ]), cwd=root, env=clean_env)
@@ -49,7 +48,7 @@ def cmd_inference(root: Path) -> int:
         assert report["provenance"]["profile"] == "concepts"
         assert report["classes"]["hierarchy"]["independent_cycles"] == 1
         assert report["unclassified_edges"] == 1
-    run_command(Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, env=clean_env, capture=False, check=True)
+    cli_args.run_command(cli_args.Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, env=clean_env, capture=False, check=True)
     return 0
 
 
@@ -99,8 +98,8 @@ def cmd_regenerate(root: Path) -> int:
                 "--format", "canonical",
             ]),
         ]
-        for filename, cli_args in cases:
-            res = run_command_bytes(Command([sys.executable, "-S", str(root / "topontology.py"), *cli_args]), cwd=root)
+        for filename, arguments in cases:
+            res = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", str(root / "topontology.py"), *arguments]), cwd=root)
             generated = out / filename
             generated.write_bytes(res.stdout)
             _compare_files(root / "tests/expected" / filename, generated)
@@ -110,7 +109,7 @@ def cmd_regenerate(root: Path) -> int:
 def cmd_taxontoy_table(root: Path) -> int:
     """Verify classification using the sibling TaxOntOy table and negative profile rejection."""
     table_path = root / "TaxOntOy/otl-relations.json"
-    res = run_command_bytes(Command([
+    res = cli_args.run_command_bytes(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", str(table_path), "concepts", "--format", "canonical",
     ]), cwd=root)
@@ -126,7 +125,7 @@ def cmd_taxontoy_table(root: Path) -> int:
     assert len(report["collapsed_edges"]) == 1
     assert report["unclassified_edges"] == 1
 
-    neg = run_command(Command([
+    neg = cli_args.run_command(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", str(table_path), "properties", "--format", "canonical",
     ]), cwd=root, capture=True)
@@ -144,10 +143,10 @@ def cmd_coverage(root: Path) -> int:
         coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nparallel = true\nrelative_files = true\n", encoding="utf-8")
         env = os.environ.copy()
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
-        run_command(Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"]), cwd=root, env=env, capture=False, check=True)
-        run_command(Command([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)]), cwd=root, env=env, capture=False, check=True)
+        cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"]), cwd=root, env=env, capture=False, check=True)
+        cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)]), cwd=root, env=env, capture=False, check=True)
         cov_json = tmp_dir / "coverage.json"
-        run_command(Command([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)]), cwd=root, env=env, capture=False, check=True)
+        cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)]), cwd=root, env=env, capture=False, check=True)
         report = json.loads(cov_json.read_text(encoding="utf-8"))
 
         def check(kind: str, executed: int, excluded: int, unexecuted: int, total: int) -> None:
@@ -173,14 +172,31 @@ def cmd_coverage(root: Path) -> int:
 
 
 def cmd_follow_main_check(root: Path) -> int:
-    """Clone sibling checkouts next to the repository root without dirtying it and run unittest."""
-    parent = root.parent
-    for repository in ("ONTO", "TaxOntOy", "OnTautoLogy"):
-        dest = parent / repository
-        if dest.exists():
-            shutil.rmtree(dest)
-        run_command(Command(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)]), cwd=root, capture=False, check=True)
-    run_command(Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, capture=False, check=True)
+    """Check the actual candidate bytes in a disposable sibling layout."""
+    tracked = cli_args.run_command_bytes(cli_args.Command(["git", "ls-files", "-z"]), cwd=root)
+    with tempfile.TemporaryDirectory(prefix="topontology-check.") as tmp:
+        parent = Path(tmp)
+        candidate = parent / "TopOntoLogy"
+        candidate.mkdir()
+        # Copy working-tree bytes (including pending vendor updates), not HEAD.
+        # Do not copy unrelated local files, symlinks or actual sibling checkouts.
+        for raw in tracked.stdout.split(b"\0"):
+            if not raw:
+                continue
+            relative = Path(os.fsdecode(raw))
+            source = root / relative
+            if source.is_symlink() or not source.resolve().is_relative_to(root.resolve()):
+                raise ValueError("nonlocal tracked source: " + str(relative))
+            target = candidate / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        for repository in ("ONTO", "TaxOntOy", "OnTautoLogy"):
+            dest = parent / repository
+            cli_args.run_command(cli_args.Command(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)]), cwd=candidate, capture=False, check=True)
+        env = os.environ.copy()
+        for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
+            env.pop(key, None)
+        cli_args.run_command(cli_args.Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=candidate, env=env, capture=False, check=True)
     return 0
 
 
