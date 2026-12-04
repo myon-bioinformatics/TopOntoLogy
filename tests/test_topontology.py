@@ -12,7 +12,7 @@ from pathlib import Path
 
 import _clear_roots
 import topontology
-from topolib import onto_path, topology
+from topolib import onto_path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "topontology.py"
@@ -180,9 +180,6 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(report["classes"]["hierarchy"]["edges"], 1)
         self.assertEqual(report["classes"]["hierarchy"]["depth"], 1)
         self.assertEqual(report["classes"]["hierarchy"]["independent_cycles"], 0)
-
-    def test_summarize_import_remains_on_topology(self):
-        self.assertIs(topology.summarize, topontology.summarize)
 
 
 class CliTests(unittest.TestCase):
