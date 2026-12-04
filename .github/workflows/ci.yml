@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: main
+          ref: 83b42ef42a8ab4d6eec732d279e33b37422f2bfb
           path: .parity/ONTO
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,12 +60,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # ONTO main, first-parent merge (Merge pull request #15).
-      # Parents: f19c92a3b5259e341e9da61fff3e31ee4f118a27 4a96ed1acb162fe749ca010c8e17d7508cea6e7e
+      # ONTO #71 candidate, exact revision matching the resolver lock.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: main
+          ref: 83b42ef42a8ab4d6eec732d279e33b37422f2bfb
           path: ONTO
           persist-credentials: false
           fetch-depth: 1

@@ -18,7 +18,8 @@ import topontology
 from topolib import onto_path
 from test_topontology import ROOT, Command, _traced_command, run_cli, run_command
 
-MARKER = "knowledgegraph.py"
+MARKER = "ontolib/knowledgegraph.py"
+MODULE = "ontolib.knowledgegraph"
 TABLE = "otl-relations.json"
 
 
@@ -59,8 +60,15 @@ def load_path_mutant(old, new):
 
 def _touch(path, text="marker\n"):
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.name == "knowledgegraph.py" and path.parent.name == "ontolib":
+        (path.parent / "__init__.py").touch()
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def _forget_onto_module():
+    sys.modules.pop(MODULE, None)
+    sys.modules.pop("ontolib", None)
 
 
 class LayoutTests(unittest.TestCase):
@@ -73,6 +81,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(list(onto_path.ROOTS), ["ONTO", "TaxOntOy", "OnTautoLogy"])
         self.assertEqual(onto_path.FLAGS, (("--onto-root", "ONTO"), ("--taxontoy-root", "TaxOntOy"), ("--otl-root", "OnTautoLogy"),))
         self.assertEqual(onto_path.ONTO_DIRNAME, "ONTO")
+        self.assertEqual(onto_path.ONTO_MARKER, MARKER)
+        self.assertEqual(onto_path.ONTO_MODULES, (MODULE,))
 
     def test_dot_root_precedence_and_parent_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,6 +266,7 @@ class OriginTests(unittest.TestCase):
         self.enterContext(patch.dict(onto_path.RESOLVED))
 
     def test_install_is_first_and_idempotent_and_origin_must_match(self):
+        self.enterContext(patch.dict(sys.modules))
         entry = str(REAL_ONTO)
         while entry in sys.path:
             sys.path.remove(entry)
@@ -264,18 +275,18 @@ class OriginTests(unittest.TestCase):
         onto_path.install_root(REAL_ONTO)
         self.assertEqual(sys.path.count(entry), 1)
         self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-        sys.modules.pop("knowledgegraph", None)
+        _forget_onto_module()
         self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-        missing = types.ModuleType("knowledgegraph")
+        missing = types.ModuleType(MODULE)
         missing.__file__ = None
-        sys.modules["knowledgegraph"] = missing
+        sys.modules[MODULE] = missing
         with self.assertRaises(onto_path.RootError) as raised:
             onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
         self.assertIn("(なし)", str(raised.exception))
         self.assertIn("ONTO_ROOT", str(raised.exception))
-        wrong = types.ModuleType("knowledgegraph")
+        wrong = types.ModuleType(MODULE)
         wrong.__file__ = str(Path("/tmp") / MARKER)
-        sys.modules["knowledgegraph"] = wrong
+        sys.modules[MODULE] = wrong
         with self.assertRaises(onto_path.RootError) as raised:
             onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
         self.assertIn(str(Path("/tmp") / MARKER), str(raised.exception))
@@ -293,6 +304,7 @@ class OriginTests(unittest.TestCase):
             onto_path.verify_origin(REAL_OTL, (name,), onto_path.OTL_ENV)
 
     def test_configure_records_roots_without_clobbering_env(self):
+        self.enterContext(patch.dict(sys.modules))
         with patch.dict(os.environ, {onto_path.ONTO_ENV: "keep-onto", onto_path.TAXONTOY_ENV: "keep-tax"}):
             found = onto_path.bind(ROOT, {"ONTO": REAL_ONTO, "TaxOntOy": REAL_TAX})
             self.assertEqual(found["ONTO"], REAL_ONTO)
@@ -311,7 +323,7 @@ class OriginTests(unittest.TestCase):
             _touch(otl / "tautolib/__init__.py", "")
             _touch(otl / onto_path.OTL_MARKER, "")
             anchor = _touch(root / "app" / "tool.py", "")
-            sys.modules.pop("knowledgegraph", None)
+            _forget_onto_module()
             sys.modules.pop("tautolib.ontautology_graphs", None)
             sys.modules.pop("tautolib", None)
             with _cleared_roots():
@@ -365,6 +377,8 @@ class CliResolutionTests(unittest.TestCase):
             tax = root / "TaxOntOy"
             onto.mkdir()
             tax.mkdir()
+            (onto / "ontolib").mkdir()
+            shutil.copy(REAL_ONTO / "ontolib/__init__.py", onto / "ontolib/__init__.py")
             shutil.copy(REAL_ONTO / MARKER, onto / MARKER)
             table = tax / TABLE
             shutil.copy(REAL_TAX / TABLE, table)
@@ -465,14 +479,13 @@ class CliResolutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "fake"
             fake.mkdir()
-            (fake / MARKER).write_text(
+            _touch(fake / MARKER, 
                 "def graph_mermaid(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n"
                 "def relation_cycles(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n"
                 "def topological_order(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n",
-                encoding="utf-8",
             )
             code, out, err = run_cli(
                 "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
@@ -538,7 +551,7 @@ class CliResolutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / "onto"
             empty.mkdir()
-            (empty / MARKER).write_text("", encoding="utf-8")
+            _touch(empty / MARKER, "")
             code, out, err = run_cli(
                 "--help",
                 "--onto-root", str(empty),
@@ -551,21 +564,22 @@ class CliResolutionTests(unittest.TestCase):
         self.assertIn("knowledgegraph", err)
 
     def test_import_error_reraises_off_the_cli(self):
-        saved_module = sys.modules.get("knowledgegraph")
+        self.enterContext(patch.dict(sys.modules))
+        saved_module = sys.modules.get(MODULE)
         saved_path = list(sys.path)
-        sys.modules.pop("knowledgegraph", None)
+        _forget_onto_module()
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                (Path(tmp) / MARKER).write_text("", encoding="utf-8")
+                _touch(Path(tmp) / MARKER, "")
                 sys.path.insert(0, tmp)
                 with self.assertRaises(ImportError):
                     topontology._load_graph_api()
         finally:
             sys.path[:] = saved_path
             if saved_module is None:
-                sys.modules.pop("knowledgegraph", None)
+                _forget_onto_module()
             else:
-                sys.modules["knowledgegraph"] = saved_module
+                sys.modules[MODULE] = saved_module
 
 
 class ConftestTests(unittest.TestCase):
@@ -580,6 +594,7 @@ class ConftestTests(unittest.TestCase):
         self.assertEqual(found, ["ONTO", "TaxOntOy", "OnTautoLogy", "otl", "build"])
 
     def test_usage_error_names_the_env_var_and_checks_origin(self):
+        self.enterContext(patch.dict(sys.modules))
         stub = types.ModuleType("pytest")
 
         class UsageError(Exception):
@@ -587,7 +602,7 @@ class ConftestTests(unittest.TestCase):
 
         stub.UsageError = UsageError
         saved_pytest = sys.modules.get("pytest")
-        saved_module = sys.modules.get("knowledgegraph")
+        saved_module = sys.modules.get(MODULE)
         saved_otl = sys.modules.get("tautolib.ontautology_graphs")
         saved_package = sys.modules.get("tautolib")
         saved_path = list(sys.path)
@@ -612,16 +627,16 @@ class ConftestTests(unittest.TestCase):
                     _touch(otl / "tautolib/__init__.py", "")
                     _touch(otl / onto_path.OTL_MARKER, "")
                     anchor = _touch(root / "app" / "tool.py", "")
-                    sys.modules.pop("knowledgegraph", None)
+                    _forget_onto_module()
                     sys.modules.pop("tautolib.ontautology_graphs", None)
                     sys.modules.pop("tautolib", None)
                     found = module.activate(anchor)
                     self.assertEqual(found["ONTO"], onto.resolve())
                     self.assertEqual(found["TaxOntOy"], tax.resolve())
                     self.assertEqual(found["OnTautoLogy"], otl.resolve())
-                    fake = types.ModuleType("knowledgegraph")
+                    fake = types.ModuleType(MODULE)
                     fake.__file__ = str(root / "other" / MARKER)
-                    sys.modules["knowledgegraph"] = fake
+                    sys.modules[MODULE] = fake
                     with self.assertRaises(UsageError) as raised:
                         module.activate(anchor)
                     self.assertIn("出どころ", str(raised.exception))
@@ -633,9 +648,9 @@ class ConftestTests(unittest.TestCase):
                 sys.modules["pytest"] = saved_pytest
             sys.path[:] = saved_path
             if saved_module is None:
-                sys.modules.pop("knowledgegraph", None)
+                _forget_onto_module()
             else:
-                sys.modules["knowledgegraph"] = saved_module
+                sys.modules[MODULE] = saved_module
             if saved_otl is None:
                 sys.modules.pop("tautolib.ontautology_graphs", None)
             else:
@@ -729,23 +744,24 @@ class ResolutionMutationTests(unittest.TestCase):
         self.assertNotIn("ONTO_ROOT", str(changed.exception))
 
     def test_skipping_the_origin_check_is_killed(self):
+        self.enterContext(patch.dict(sys.modules))
         mutant = load_path_mutant(
             "    root = Path(root).resolve()\n    problems = []\n",
             "    return Path(root).resolve()\n    problems = []\n",
         )
-        saved = sys.modules.get("knowledgegraph")
+        saved = sys.modules.get(MODULE)
         try:
-            wrong = types.ModuleType("knowledgegraph")
-            wrong.__file__ = "/tmp/knowledgegraph.py"
-            sys.modules["knowledgegraph"] = wrong
+            wrong = types.ModuleType(MODULE)
+            wrong.__file__ = "/tmp/ontolib/knowledgegraph.py"
+            sys.modules[MODULE] = wrong
             with self.assertRaises(onto_path.RootError):
                 onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
             self.assertEqual(mutant.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
         finally:
             if saved is None:
-                sys.modules.pop("knowledgegraph", None)
+                _forget_onto_module()
             else:
-                sys.modules["knowledgegraph"] = saved
+                sys.modules[MODULE] = saved
 
     def test_not_walking_ancestors_is_killed(self):
         mutant = load_path_mutant(
