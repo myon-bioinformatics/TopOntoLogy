@@ -331,19 +331,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(run_cli(
             "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--cycle-limit", "-1")[0], 1)
 
-    def test_sources_do_not_search_checkouts(self):
-        for name in ("topontology.py", "topolib/topology.py"):
-            text = (ROOT / name).read_text(encoding="utf-8")
-            self.assertNotIn("sys.path", text)
+    def test_source_does_not_search_checkouts(self):
+        text = (ROOT / "topontology.py").read_text(encoding="utf-8")
+        self.assertNotIn("sys.path", text)
 
-    def test_topology_script_is_not_a_second_command(self):
-        traced_env = os.environ.copy()
-        completed = run_command(
-            _traced_command(ROOT / "topolib/topology.py", [], traced_env),
-            cwd=ROOT, env=traced_env,
-        )
-        self.assertEqual(completed.returncode, 2)
-        self.assertIn("topontology.py", completed.stderr)
+    def test_retired_topology_import_module_is_absent(self):
+        self.assertFalse((ROOT / "topolib/topology.py").exists())
 
 
 NUMERIC_GRAPH = {
