@@ -71,6 +71,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(entry["source"], "ontolib/onto_path.py")
         self.assertEqual(hashlib.sha256(Path(onto_path.__file__).read_bytes()).hexdigest(), entry["sha256"])
         self.assertEqual(list(onto_path.ROOTS), ["ONTO", "TaxOntOy", "OnTautoLogy"])
+        self.assertEqual(onto_path.FLAGS, (("--onto-root", "ONTO"), ("--taxontoy-root", "TaxOntOy"), ("--otl-root", "OnTautoLogy"),))
         self.assertEqual(onto_path.ONTO_DIRNAME, "ONTO")
 
     def test_dot_root_precedence_and_parent_fallback(self):
