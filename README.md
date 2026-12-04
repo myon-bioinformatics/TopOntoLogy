@@ -17,13 +17,13 @@
 
 グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.json` を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.11 以降の標準ライブラリだけを使います。
 
-ONTO と TaxOntOy と OnTautoLogy の場所は ONTO の正本 `ontolib/onto_path.py` が解決します。`topolib/onto_path.py` は `vendor.lock.json` の SHA で固定した同一バイト列であり、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` だけに記載します。解決の順は次です。
+ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `ontolib.knowledgegraph` のグラフ操作を利用します。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
 
 1. 明示の `--onto-root` / `--taxontoy-root` / `--otl-root`
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
-3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`knowledgegraph.py`、`otl-relations.json`、`tautolib/ontautology_graphs.py`）のある checkout を探します
+3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.json`、`tautolib/ontautology_graphs.py`）のある checkout を探します
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を位置引数か `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を位置引数か `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
 
 ```sh
 python -S topontology.py audit.json audit
@@ -175,7 +175,7 @@ TaxOntOy のピン `b610500fa677ddb258be4ce0957fee0348706aa6` の `otl-relations
 
 一つのコピーが辿れる根がちょうど一つで、閉路が無いとき、`policy` の `single-canonical-source` は holds です。中継があっても根が一つなら holds のまま、中継は `relays` に出します。根が二つ、または閉路があるコピーは violations です。
 
-到達の距離は `collections.deque`、閉路の有無は `graphlib.TopologicalSorter` です。ONTO の `knowledgegraph.py` には、この逆向きの到達を返す関数はまだありません。
+到達の距離は `collections.deque`、閉路の有無は `graphlib.TopologicalSorter` です。ONTO の `ontolib/knowledgegraph.py` には、この逆向きの到達を返す関数はまだありません。
 
 ```sh
 python -S topontology.py impact \

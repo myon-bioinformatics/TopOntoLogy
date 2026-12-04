@@ -17,7 +17,7 @@ from topolib import onto_path
 def _load_graph_api():
     """Import ONTO's graph helpers. A missing name is one line on the CLI."""
     try:
-        from knowledgegraph import graph_mermaid, relation_cycles, topological_order
+        from ontolib.knowledgegraph import graph_mermaid, relation_cycles, topological_order
     except ImportError as error:
         if __name__ == "__main__":
             print(error, file=sys.stderr)

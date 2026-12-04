@@ -16,6 +16,10 @@ class VendorLock(unittest.TestCase):
             "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
             "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
             "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
+            "tests/xprobe.py": ("myon-bioinformatics/xprobe", "xprobe.py"),
+            "tests/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
+            "topolib/onto_path.py": ("myon-bioinformatics/ONTO", "ontolib/onto_path.py"),
+            "topolib/ONTO-LICENSE": ("myon-bioinformatics/ONTO", "LICENSE"),
         })
 
 
@@ -76,8 +80,12 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 
 
 class ParityDependencyTests(unittest.TestCase):
-    def test_parity_uses_main_sibling_checkouts_and_declarative_ci_scripts(self):
+    def test_parity_uses_pinned_onto_and_declarative_ci_scripts(self):
         workflow = fleet.workflow_job(ROOT, "python-result-parity")
+        import json
+        lock = json.loads((ROOT / "vendor.lock.json").read_text(encoding="utf-8"))
+        entry = next(row for row in lock["files"] if row["destination"] == "topolib/onto_path.py")
+        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: " + entry["commit"] + "\n          path: .parity/ONTO", workflow)
         self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: .parity/OnTautoLogy", workflow)
         self.assertIn("compare-python-results@main", workflow)
         ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
