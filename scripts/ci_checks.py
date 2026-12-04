@@ -7,22 +7,18 @@ import difflib
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from runpy import run_path
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _run(args: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None,
-         capture: bool = False, allowed_codes: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
-    result = subprocess.run(args, cwd=cwd, env=env, capture_output=capture, text=not capture)
-    if result.returncode not in allowed_codes:
-        if capture and result.stderr:
-            sys.stderr.buffer.write(result.stderr)
-        raise SystemExit(result.returncode)
-    return result
+_cli_args = run_path(str(ROOT / "vendor/cli_args.py"))
+Command = _cli_args["Command"]
+run_command = _cli_args["run_command"]
+run_command_bytes = _cli_args["run_command_bytes"]
 
 
 def _compare_files(committed: Path, generated: Path) -> None:
@@ -41,10 +37,10 @@ def cmd_inference(root: Path) -> int:
         clean_env.pop(key, None)
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "inferred.json"
-        res = _run([
+        res = run_command_bytes(Command([
             sys.executable, "-S", str(root / "topontology.py"),
             "tests/fixtures/graph.json", "concepts", "--format", "canonical",
-        ], cwd=root, env=clean_env, capture=True)
+        ]), cwd=root, env=clean_env)
         out_path.write_bytes(res.stdout)
         report = json.loads(out_path.read_text(encoding="utf-8"))
         table = (root / "TaxOntOy/otl-relations.json").read_bytes()
@@ -53,7 +49,7 @@ def cmd_inference(root: Path) -> int:
         assert report["provenance"]["profile"] == "concepts"
         assert report["classes"]["hierarchy"]["independent_cycles"] == 1
         assert report["unclassified_edges"] == 1
-    _run([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=root, env=clean_env)
+    run_command(Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, env=clean_env, capture=False, check=True)
     return 0
 
 
@@ -104,7 +100,7 @@ def cmd_regenerate(root: Path) -> int:
             ]),
         ]
         for filename, cli_args in cases:
-            res = _run([sys.executable, "-S", str(root / "topontology.py"), *cli_args], cwd=root, capture=True)
+            res = run_command_bytes(Command([sys.executable, "-S", str(root / "topontology.py"), *cli_args]), cwd=root)
             generated = out / filename
             generated.write_bytes(res.stdout)
             _compare_files(root / "tests/expected" / filename, generated)
@@ -114,10 +110,10 @@ def cmd_regenerate(root: Path) -> int:
 def cmd_taxontoy_table(root: Path) -> int:
     """Verify classification using the sibling TaxOntOy table and negative profile rejection."""
     table_path = root / "TaxOntOy/otl-relations.json"
-    res = _run([
+    res = run_command_bytes(Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", str(table_path), "concepts", "--format", "canonical",
-    ], cwd=root, capture=True)
+    ]), cwd=root)
     report = json.loads(res.stdout)
     assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table_path.read_bytes()).hexdigest()
     assert report["tool"]["name"] == "topontology"
@@ -130,11 +126,11 @@ def cmd_taxontoy_table(root: Path) -> int:
     assert len(report["collapsed_edges"]) == 1
     assert report["unclassified_edges"] == 1
 
-    neg = subprocess.run([
+    neg = run_command(Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", str(table_path), "properties", "--format", "canonical",
-    ], cwd=root, capture_output=True, text=True)
-    if neg.returncode == 0:
+    ]), cwd=root, capture=True)
+    if neg.returncode is None or neg.returncode == 0:
         raise SystemExit("properties was accepted as a profile")
     assert "unknown profile: properties" in neg.stderr
     return 0
@@ -148,10 +144,10 @@ def cmd_coverage(root: Path) -> int:
         coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nparallel = true\nrelative_files = true\n", encoding="utf-8")
         env = os.environ.copy()
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
-        _run([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, env=env)
-        _run([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)], cwd=root, env=env)
+        run_command(Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"]), cwd=root, env=env, capture=False, check=True)
+        run_command(Command([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)]), cwd=root, env=env, capture=False, check=True)
         cov_json = tmp_dir / "coverage.json"
-        _run([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)], cwd=root, env=env)
+        run_command(Command([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)]), cwd=root, env=env, capture=False, check=True)
         report = json.loads(cov_json.read_text(encoding="utf-8"))
 
         def check(kind: str, executed: int, excluded: int, unexecuted: int, total: int) -> None:
@@ -176,9 +172,6 @@ def cmd_coverage(root: Path) -> int:
     return 0
 
 
-import shutil
-
-
 def cmd_follow_main_check(root: Path) -> int:
     """Clone sibling checkouts next to the repository root without dirtying it and run unittest."""
     parent = root.parent
@@ -186,8 +179,8 @@ def cmd_follow_main_check(root: Path) -> int:
         dest = parent / repository
         if dest.exists():
             shutil.rmtree(dest)
-        _run(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)], cwd=root)
-    _run([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"], cwd=root)
+        run_command(Command(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)]), cwd=root, capture=False, check=True)
+    run_command(Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, capture=False, check=True)
     return 0
 
 
@@ -214,4 +207,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except subprocess.CalledProcessError as error:
+        if isinstance(error.stderr, bytes):
+            sys.stderr.buffer.write(error.stderr)
+        elif error.stderr:
+            sys.stderr.write(error.stderr)
+        raise SystemExit(error.returncode) from None
