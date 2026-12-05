@@ -90,18 +90,16 @@ jobs:
         with:
           version: latest
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
-      # Run the product suite once; the later -S inference/regeneration checks retain runtime isolation.
-      # Mirror standalone unittest discovery; root conftest is for optional sibling checkouts.
-      - name: Run tests with native JUnit
-        run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 python -m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml
+      # One measured pytest execution emits native JUnit and enforces full coverage.
+      # The subsequent -S inference/unittest lane still checks runtime isolation.
+      - name: Run tests with native JUnit and coverage
+        run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml
       - name: Inference finds the checkouts with no env vars
         run: uv run --no-project python -S scripts/ci_checks.py inference
       - name: Regenerated output matches the committed files
         run: uv run --no-project python -S scripts/ci_checks.py regenerate
       - name: Pinned TaxOntOy table classifies the fixture
         run: uv run --no-project python -S scripts/ci_checks.py taxontoy-table
-      - name: Coverage includes CLI subprocesses
-        run: uv run --no-project --with coverage==7.13.1 python scripts/ci_checks.py coverage
 
       - name: Preserve raw JUnit (including failed tests)
         if: ${{ !cancelled() }}

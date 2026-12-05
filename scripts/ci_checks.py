@@ -135,15 +135,26 @@ def cmd_taxontoy_table(root: Path) -> int:
     return 0
 
 
-def cmd_coverage(root: Path) -> int:
-    """Measure statement and branch coverage including CLI subprocesses and require 100%."""
+def cmd_coverage(root: Path, junitxml: Path) -> int:
+    """Collect native JUnit and complete coverage from the same pytest execution."""
+    targets = sorted(path.relative_to(root).as_posix() for path in (root / "tests").glob("test_*.py"))
+    if not targets:
+        raise ValueError("no test modules for coverage")
+    junitxml = root / junitxml
+    junitxml.parent.mkdir(parents=True, exist_ok=True)
+    tests = cli_args.pytest_command(targets, quiet=True,
+                                   extra=("--noconftest", "--junitxml=" + str(junitxml)))
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         coveragerc = tmp_dir / "coveragerc.ini"
         coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nparallel = true\nrelative_files = true\n", encoding="utf-8")
         env = os.environ.copy()
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
-        cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc), "-m", "unittest", "discover", "-s", "tests", "-v"]), cwd=root, env=env, capture=False, check=True)
+        # Combine only this execution's data (never a leftover .coverage.*).
+        env["COVERAGE_FILE"] = str(tmp_dir / ".coverage")
+        command = cli_args.Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc),
+                                    *tests.argv[1:]])
+        cli_args.run_command(command, cwd=root, env=env, capture=False, check=True)
         cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)]), cwd=root, env=env, capture=False, check=True)
         cov_json = tmp_dir / "coverage.json"
         cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)]), cwd=root, env=env, capture=False, check=True)
@@ -166,6 +177,8 @@ def cmd_coverage(root: Path) -> int:
             bexc += summary.get("excluded_branches", 0)
             bun += summary["missing_branches"]
             btot += summary["num_branches"] + summary.get("excluded_branches", 0)
+        if stot == 0 or btot == 0:
+            raise SystemExit("coverage evidence is empty")
         check("statements", sex, sexc, sun, stot)
         check("branches", bex, bexc, bun, btot)
     return 0
@@ -206,7 +219,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("inference", help="Verify sibling checkout inference without env vars.")
     sub.add_parser("regenerate", help="Regenerate tests/expected outputs and fail on drift.")
     sub.add_parser("taxontoy-table", help="Verify TaxOntOy table classification and unknown-profile rejection.")
-    sub.add_parser("coverage", help="Run branch/statement coverage including subprocesses.")
+    coverage = sub.add_parser("coverage", help="Collect JUnit and branch/statement coverage in one pytest run.")
+    coverage.add_argument("--junitxml", required=True, type=Path)
     sub.add_parser("follow-main-check", help="Clone sibling repos next to root and run unittest.")
     args = parser.parse_args(argv)
     if args.command == "inference":
@@ -216,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "taxontoy-table":
         return cmd_taxontoy_table(ROOT)
     if args.command == "coverage":
-        return cmd_coverage(ROOT)
+        return cmd_coverage(ROOT, args.junitxml)
     if args.command == "follow-main-check":
         return cmd_follow_main_check(ROOT)
     raise SystemExit(2)

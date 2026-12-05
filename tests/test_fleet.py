@@ -49,8 +49,11 @@ class ScriptsDescribeThemselves(unittest.TestCase):
 class SharedJUnitHandoffTests(unittest.TestCase):
     def test_single_native_junit_suite_and_failure_handoff(self):
         job = fleet.workflow_job(ROOT, "test")
-        self.assertEqual(job.count("-m pytest --noconftest -q tests/test_*.py --junitxml=reports/junit.xml"), 1)
-        self.assertIn("name: Run tests with native JUnit", job)
+        self.assertEqual(job.count("scripts/ci_checks.py coverage --junitxml=reports/junit.xml"), 1)
+        self.assertIn("name: Run tests with native JUnit and coverage", job)
+        self.assertIn("--with pytest==9.1.1 --with coverage==7.13.1", job)
+        self.assertNotIn("-m pytest", job)
+        self.assertEqual(job.count("scripts/ci_checks.py coverage"), 1)
         self.assertNotIn("-m unittest discover", job)
         self.assertNotIn("steps.stdlib.outcome", job)
         self.assertIn("python -S scripts/ci_checks.py inference", job)
@@ -92,6 +95,55 @@ class ParityDependencyTests(unittest.TestCase):
         for subcommand in ("inference", "regenerate", "taxontoy-table", "coverage", "follow-main-check"):
             self.assertIn(f"scripts/ci_checks.py {subcommand}", ci_text)
 
+
+
+class CoverageExecutionTests(unittest.TestCase):
+    def test_same_execution_emits_junit_and_measures_only_fresh_data(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            for name in ("test_b.py", "test_a.py", "helper.py"):
+                (root / "tests" / name).touch()
+            old_data = root / ".coverage.old"
+            old_data.write_text("do not combine", encoding="utf-8")
+            output = root / "reports/junit.xml"
+            calls = []
+            summary = {"covered_lines": 3, "excluded_lines": 0, "missing_lines": 0,
+                       "num_statements": 3, "num_branches": 2, "covered_branches": 2,
+                       "missing_branches": 0}
+            document = {"files": {"topontology.py": {"summary": summary}}}
+
+            def run(command, **kwargs):
+                argv = command.argv
+                calls.append((argv, kwargs))
+                self.assertEqual(kwargs["cwd"], root)
+                self.assertTrue(kwargs["check"])
+                data = Path(kwargs["env"]["COVERAGE_FILE"])
+                self.assertEqual(data.parent, Path(kwargs["env"]["COVERAGE_PROCESS_START"]).parent)
+                self.assertNotEqual(data.parent, root)
+                if argv[3] == "run":
+                    self.assertEqual(argv[6:],
+                                     ("-m", "pytest", "-q", "--noconftest",
+                                      "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py"))
+                    output.write_text("<testsuite/>", encoding="utf-8")
+                elif argv[3] == "json":
+                    Path(argv[-1]).write_text(json.dumps(document), encoding="utf-8")
+
+            with patch.object(cli_args, "run_command", side_effect=run):
+                self.assertEqual(ci_checks.cmd_coverage(root, Path("reports/junit.xml")), 0)
+                self.assertEqual([argv[3] for argv, _ in calls], ["run", "combine", "json"])
+                self.assertTrue(output.is_file())
+                self.assertEqual(old_data.read_text(encoding="utf-8"), "do not combine")
+                summary.update(covered_branches=1, missing_branches=1)
+                with self.assertRaisesRegex(SystemExit, "branches coverage gap"):
+                    ci_checks.cmd_coverage(root, Path("reports/junit.xml"))
+                document["files"] = {}
+                with self.assertRaisesRegex(SystemExit, "coverage evidence is empty"):
+                    ci_checks.cmd_coverage(root, Path("reports/junit.xml"))
 
 
 class CanonicalCommandTests(unittest.TestCase):
