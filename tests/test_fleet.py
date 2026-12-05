@@ -74,12 +74,30 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("reusable-actionlint.yml@main", lint)
         self.assertIn("enforce-rfp: true", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
-        for expected in ("needs: [test, actionlint, python-result-parity, follow-main]", "if: ${{ !cancelled() }}",
+        for expected in ("needs: [test, actionlint, python-result-parity]", "if: ${{ !cancelled() }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
                          "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
             self.assertIn(expected, collector)
         self.assertNotIn(": write", collector)
+
+    def test_candidate_junit_uses_separate_scope_and_handoff(self):
+        follow = fleet.workflow_job(ROOT, "follow-main")
+        self.assertIn("junit-report: true", follow)
+        self.assertIn("--with pytest==9.1.1 python -S scripts/ci_checks.py follow-main-check", follow)
+        self.assertIn('--junitxml="$RUNNER_TEMP/follow-main-junit.xml"', follow)
+        ordinary = fleet.workflow_job(ROOT, "failure-identity")
+        self.assertNotIn("follow-main", ordinary)
+        candidate = fleet.workflow_job(ROOT, "follow-main-failure-identity")
+        for expected in ("needs: [follow-main]", "if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}",
+                         "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
+                         "commit-sha: ${{ needs.follow-main.outputs.tested-commit-sha }}",
+                         'junit-follow-main-{0}/follow-main-junit.xml',
+                         "follow-main-failure-identity-{0}", "github.run_attempt",
+                         "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
+            self.assertIn(expected, candidate)
+        self.assertNotIn("github.sha", candidate)
+        self.assertNotIn(": write", candidate)
 
 
 class ParityDependencyTests(unittest.TestCase):
@@ -239,7 +257,10 @@ class CanonicalCommandTests(unittest.TestCase):
             root = parent / "TopOntoLogy"
             root.mkdir()
             (root / "candidate.txt").write_text("pending update", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests/test_candidate.py").touch()
             (root / "untracked.txt").touch()
+            output = parent / "candidate.xml"
             neighbour = parent / "ONTO"
             neighbour.mkdir()
             sentinel = neighbour / "uncommitted.txt"
@@ -255,18 +276,82 @@ class CanonicalCommandTests(unittest.TestCase):
                 if command.argv[0] == "git":
                     Path(command.argv[-1]).mkdir()
                 else:
-                    self.assertEqual(command.argv[0], sys.executable)
+                    self.assertEqual(command.argv, (sys.executable, "-m", "pytest", "-q",
+                                                     "--noconftest", "--junitxml=" + str(output),
+                                                     "tests/test_candidate.py"))
                     for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
                         self.assertTrue((candidate.parent / name).is_dir())
                     self.assertNotIn("ONTO_ROOT", kwargs["env"])
+                    self.assertNotIn("PYTEST_ADDOPTS", kwargs["env"])
+                    self.assertEqual(kwargs["env"]["PYTEST_DISABLE_PLUGIN_AUTOLOAD"], "1")
+                    output.write_text("<testsuite/>", encoding="utf-8")
 
             with patch.object(cli_args, "run_command_bytes",
-                              return_value=SimpleNamespace(stdout=b"candidate.txt\0")), patch.object(
+                              return_value=SimpleNamespace(stdout=b"candidate.txt\0tests/test_candidate.py\0")), patch.object(
                                   cli_args, "run_command", side_effect=run):
-                self.assertEqual(ci_checks.cmd_follow_main_check(root), 0)
+                self.assertEqual(ci_checks.cmd_follow_main_check(root, output), 0)
+                with self.assertRaises(FileExistsError):
+                    ci_checks.cmd_follow_main_check(root, output)
             self.assertEqual(len(calls), 4)
+            self.assertEqual(output.read_text(encoding="utf-8"), "<testsuite/>")
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
             self.assertFalse(Path(calls[0][-1]).exists())
+
+    def test_candidate_native_junit_survives_failed_test_and_setup_failure_is_missing(self):
+        import subprocess
+        import sys
+        import tempfile
+        import xml.etree.ElementTree as ET
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        # The real native test runner is already available in the ordinary
+        # pytest lane. The independent -S unittest lane has no test dependency.
+        if "pytest" not in sys.modules:
+            self.skipTest("real native JUnit is exercised in the pytest lane")
+        actual_run = cli_args.run_command
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "TopOntoLogy"
+            (root / "tests").mkdir(parents=True)
+            fixture = root / "tests/test_candidate.py"
+            report = parent / "candidate.xml"
+            suite_runs = []
+            setup_failed = False
+
+            def run(command, **kwargs):
+                if command.argv[0] == "git":
+                    if setup_failed:
+                        raise subprocess.CalledProcessError(7, command.argv)
+                    Path(command.argv[-1]).mkdir()
+                    return None
+                suite_runs.append(command.argv)
+                self.assertNotEqual(kwargs["cwd"], root)
+                self.assertTrue(kwargs["check"])
+                return actual_run(command, **kwargs)
+
+            with patch.object(cli_args, "run_command_bytes",
+                              return_value=SimpleNamespace(stdout=b"tests/test_candidate.py\0")), patch.object(
+                                  cli_args, "run_command", side_effect=run):
+                for success in (True, False):
+                    fixture.write_text("def test_observed():\n    assert " + str(success) + "\n",
+                                       encoding="utf-8")
+                    if success:
+                        self.assertEqual(ci_checks.cmd_follow_main_check(root, report), 0)
+                    else:
+                        with self.assertRaises(subprocess.CalledProcessError) as failed:
+                            ci_checks.cmd_follow_main_check(root, report)
+                        self.assertEqual(failed.exception.returncode, 1)
+                    case, = ET.parse(report).getroot().iter("testcase")
+                    self.assertEqual(case.attrib["name"], "test_observed")
+                    self.assertEqual(case.find("failure") is None, success)
+                    report.unlink()
+                setup_failed = True
+                with self.assertRaises(subprocess.CalledProcessError) as failed:
+                    ci_checks.cmd_follow_main_check(root, report)
+                self.assertEqual(failed.exception.returncode, 7)
+                self.assertFalse(report.exists())
+                self.assertEqual(len(suite_runs), 2)
 
     def test_ci_preserves_binary_results_and_allowed_status(self):
         import subprocess

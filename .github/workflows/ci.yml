@@ -118,7 +118,7 @@ jobs:
       enforce-rfp: true
 
   failure-identity:
-    needs: [test, actionlint, python-result-parity, follow-main]
+    needs: [test, actionlint, python-result-parity]
     if: ${{ !cancelled() }}
     permissions:
       contents: read
@@ -139,4 +139,18 @@ jobs:
       contents: write
     with:
       node-version: "26"
-      check: uv run --no-project python -S scripts/ci_checks.py follow-main-check
+      junit-report: true
+      check: uv run --no-project --with pytest==9.1.1 python -S scripts/ci_checks.py follow-main-check --junitxml="$RUNNER_TEMP/follow-main-junit.xml"
+
+  follow-main-failure-identity:
+    needs: [follow-main]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
+    with:
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ needs.follow-main.outputs.tested-commit-sha }}
+      expected-reports: ${{ format('["junit-follow-main-{0}/follow-main-junit.xml"]', github.run_attempt) }}
+      output-artifact: ${{ format('follow-main-failure-identity-{0}', github.run_attempt) }}
