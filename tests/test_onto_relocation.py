@@ -48,7 +48,8 @@ class OntoRelocationTests(unittest.TestCase):
                     sys.executable, "-E", "-s", "-S",
                     str(placements["topontology.py"]), "tests/fixtures/graph.json",
                     "tests/fixtures/classes.json", "demo", "--format", "canonical",
-                    "--onto-root", "ONTO", "--otl-root", "OnTautoLogy"]), cwd=workspace,
+                    "--onto-root", str(placements["ONTO/ontolib/__init__.py"].parents[1].relative_to(workspace)),
+                    "--otl-root", str(placements["OnTautoLogy/tautolib/__init__.py"].parents[1].relative_to(workspace))]), cwd=workspace,
                     env=env, timeout=30)
                 self.assertEqual(json.loads(result.stdout)["classes"]["hierarchy"]["independent_cycles"], 1)
                 return result.stdout
@@ -58,6 +59,20 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(result["baseline_sha256"], result["candidate_sha256"])
             self.assertTrue(result["candidate_attempted"])
             self.assertEqual(result["mutation_plan"]["files_removed"], 3)
+
+            # Both snapshots contain only the declared canonical files. Move the
+            # provider roots together, updating only explicit CLI arguments.
+            clean = {name: name for name in layout if name not in legacy}
+            relocated = {name: ("providers/semantic/" + name[len("ONTO/"):]
+                                if name.startswith("ONTO/") else
+                                "providers/history/" + name[len("OnTautoLogy/"):]
+                                if name.startswith("OnTautoLogy/") else name)
+                         for name in clean}
+            report = xprobe.relocation_probe(stage, relocated, observe=observe)
+            self.assertEqual(report["status"], "pass", report)
+            self.assertTrue(report["candidate_attempted"])
+            self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
+            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], 6)
 
             result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
