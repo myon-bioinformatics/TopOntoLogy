@@ -113,6 +113,16 @@ uv run --no-project python -S -m unittest discover -s tests -v
 
 CI は最新の Python 3.x でこのコマンドを実行します（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）。続けて、子プロセスの CLI も含めて `topontology.py` と `topolib/`（`topolib/onto_path.py`）の文と枝を測り、実行 + 除外 + 未実行が全体と一致し、未実行が 0、除外が 0 であることを確認します。ONTO は main の first-parent マージ `89e23ddadb47f04bb10318a2232f2be554c6651f`、TaxOntOy は main の first-parent マージ `b610500fa677ddb258be4ce0957fee0348706aa6`、OnTautoLogy は main の first-parent マージ `79cb14722e4bfb1343718cc492a256e090cbc110` を checkout します。環境変数を渡さない実行でも、隣の checkout を見つけて同じように動くことを確認します。pytest は依存にしていません。直下の `conftest.py` は pytest で動かすときだけ読み、`ONTO_ROOT` と `TAXONTOY_ROOT` と `OTL_ROOT` を同じ順で入れて出どころを確かめます。ツールの版は 0.9.0 です。
 
+定期 follow-main は候補の追跡済みファイルを隔離した隣接 checkout で、
+既存のテスト選択と cli_args の pytest コマンドを使って一度だけ検証し、native JUnit を
+一時作業ディレクトリの外へ残します。候補のトップレベル試験ランナーは pytest であり、
+通常 CI の独立した `python -S` の推論・unittest 検査とは区別します。
+既存の子プロセスの `-S` 回帰検査は維持し、pytest は製品の依存にしません。
+通常 CI の JUnit はイベント SHA、候補の JUnit は親の `tested-commit-sha` が示す
+実際の候補 SHA として別に収集します。候補 SHA が不明な場合やセットアップで XML が
+生成できなかった場合は推測で通常 CI の証跡を代用せず、既存の失敗申し送りを使います。
+候補依存 checkout の独立した SHA/tree 照合は NagoyAction #132 の別工程です。
+
 ## 時点の並び
 
 `series` は、同じ分類表でグラフの並びを隣同士で比べます。各時点は `--snapshot ラベル=パス` で、順番どおりに繰り返します。分類表を省くと TaxOntOy の `otl-relations.json` です。`--classification` で別の表を渡せます。ラベルは不透明な文字列です（OnTautoLogy の main のコミット SHA を想定していますが、ネットワークでは取りに行きません）。

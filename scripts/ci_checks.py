@@ -135,15 +135,19 @@ def cmd_taxontoy_table(root: Path) -> int:
     return 0
 
 
-def cmd_coverage(root: Path, junitxml: Path) -> int:
-    """Collect native JUnit and complete coverage from the same pytest execution."""
+def _native_test_command(root: Path, junitxml: Path):
+    """Use one test selection and the canonical cli_args pytest command."""
     targets = sorted(path.relative_to(root).as_posix() for path in (root / "tests").glob("test_*.py"))
     if not targets:
-        raise ValueError("no test modules for coverage")
-    junitxml = root / junitxml
+        raise ValueError("no test modules for native JUnit")
     junitxml.parent.mkdir(parents=True, exist_ok=True)
-    tests = cli_args.pytest_command(targets, quiet=True,
-                                   extra=("--noconftest", "--junitxml=" + str(junitxml)))
+    return cli_args.pytest_command(targets, quiet=True,
+                                  extra=("--noconftest", "--junitxml=" + str(junitxml)))
+
+
+def cmd_coverage(root: Path, junitxml: Path) -> int:
+    """Collect native JUnit and complete coverage from the same pytest execution."""
+    tests = _native_test_command(root, root / junitxml)
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         coveragerc = tmp_dir / "coveragerc.ini"
@@ -184,8 +188,11 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
     return 0
 
 
-def cmd_follow_main_check(root: Path) -> int:
-    """Check the actual candidate bytes in a disposable sibling layout."""
+def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
+    """Check candidate bytes once and preserve native JUnit outside the temporary layout."""
+    junitxml = (root / junitxml).absolute()
+    if os.path.lexists(junitxml):
+        raise FileExistsError("candidate JUnit output already exists: " + str(junitxml))
     tracked = cli_args.run_command_bytes(cli_args.Command(["git", "ls-files", "-z"]), cwd=root)
     with tempfile.TemporaryDirectory(prefix="topontology-check.") as tmp:
         parent = Path(tmp)
@@ -207,9 +214,12 @@ def cmd_follow_main_check(root: Path) -> int:
             dest = parent / repository
             cli_args.run_command(cli_args.Command(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)]), cwd=candidate, capture=False, check=True)
         env = os.environ.copy()
-        for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
+        for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH",
+                    "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
             env.pop(key, None)
-        cli_args.run_command(cli_args.Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=candidate, env=env, capture=False, check=True)
+        env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+        cli_args.run_command(_native_test_command(candidate, junitxml),
+                             cwd=candidate, env=env, capture=False, check=True)
     return 0
 
 
@@ -221,7 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("taxontoy-table", help="Verify TaxOntOy table classification and unknown-profile rejection.")
     coverage = sub.add_parser("coverage", help="Collect JUnit and branch/statement coverage in one pytest run.")
     coverage.add_argument("--junitxml", required=True, type=Path)
-    sub.add_parser("follow-main-check", help="Clone sibling repos next to root and run unittest.")
+    follow = sub.add_parser("follow-main-check", help="Check the isolated candidate once and write native JUnit.")
+    follow.add_argument("--junitxml", required=True, type=Path)
     args = parser.parse_args(argv)
     if args.command == "inference":
         return cmd_inference(ROOT)
@@ -232,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "coverage":
         return cmd_coverage(ROOT, args.junitxml)
     if args.command == "follow-main-check":
-        return cmd_follow_main_check(ROOT)
+        return cmd_follow_main_check(ROOT, args.junitxml)
     raise SystemExit(2)
 
 
