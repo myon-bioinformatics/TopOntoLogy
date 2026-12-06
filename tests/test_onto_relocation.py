@@ -94,6 +94,48 @@ class OntoRelocationTests(unittest.TestCase):
                     self.assertEqual(renamed["mutation_plan"]["relative_paths_changed"], moved)
                     self.assertEqual((stage / "topontology.py").read_bytes(), original_cli)
 
+            # Deliberately retain one dynamic string reference in an isolated
+            # copy of the real CLI. The baseline still works, but a coordinated
+            # internal rename must expose that hidden reference.
+            launcher = stage / "topontology.py"
+            call = b"    return _load_graph_api()"
+            dynamic = b'    return globals()["_load_graph_api"]()'
+            self.assertEqual(original_cli.count(call), 1)
+            try:
+                launcher.write_bytes(original_cli.replace(call, dynamic))
+                injected = xprobe.relocation_probe(stage, clean, observe=observe, **options)
+                self.assertTrue(injected["candidate_attempted"], injected)
+                self.assertEqual(injected["baseline_sha256"], report["baseline_sha256"])
+                self.assertEqual(injected["status"], "relocated_failed", injected)
+                self.assertEqual(injected["mutation_plan"]["contents_changed"], 1)
+            finally:
+                launcher.write_bytes(original_cli)
+            self.assertEqual(launcher.read_bytes(), original_cli)
+
+            # A compiler-invalid rename or source is a configuration error,
+            # not detected coupling. Neither snapshot may be executed.
+            calls = []
+
+            def unexpected(*args):
+                calls.append(args)
+                return b"unexpected"
+
+            with self.assertRaisesRegex(ValueError, "rename candidate does not compile"):
+                xprobe.relocation_probe(
+                    stage, clean, observe=unexpected,
+                    python_renames={"topontology.py": {"_load_graph_api": "__debug__"}})
+            self.assertEqual(calls, [])
+            invalid = original_cli + b"\nreturn 1\n"
+            try:
+                launcher.write_bytes(invalid)
+                with self.assertRaisesRegex(ValueError, "rename source does not compile"):
+                    xprobe.relocation_probe(stage, clean, observe=unexpected, **options)
+                self.assertEqual(calls, [])
+                self.assertEqual(launcher.read_bytes(), invalid)
+            finally:
+                launcher.write_bytes(original_cli)
+            self.assertEqual(launcher.read_bytes(), original_cli)
+
             result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
             self.assertEqual(result["status"], "deletion_failed", result)
