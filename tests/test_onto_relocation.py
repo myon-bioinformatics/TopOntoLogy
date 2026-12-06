@@ -130,6 +130,12 @@ class OntoRelocationTests(unittest.TestCase):
                 launcher.write_bytes(invalid)
                 with self.assertRaisesRegex(ValueError, "rename source does not compile"):
                     xprobe.relocation_probe(stage, clean, observe=unexpected, **options)
+                # Definition deletion must also reject compiler-invalid sources
+                # before any baseline or candidate observation can run.
+                with self.assertRaisesRegex(ValueError, "deletion source does not compile"):
+                    xprobe.relocation_probe(
+                        stage, clean, observe=unexpected,
+                        python_deletions={"topontology.py": ["_load_graph_api"]})
                 self.assertEqual(calls, [])
                 self.assertEqual(launcher.read_bytes(), invalid)
             finally:
