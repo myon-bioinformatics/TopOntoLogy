@@ -176,7 +176,7 @@ reader = sys.modules["topontology_expected_json"]
 assert Path(reader.__file__).resolve() == root / "scripts/expected_json.py"
 assert ci_checks.expected_json is reader
 original = root / "tests/expected/summary.json"
-ci_checks._compare_files(original, original)
+ci_checks._compare_output(original, original.read_bytes())
 sys.path.insert(0, str(root / "tests"))
 for name in ("test_topontology", "test_anomalies", "test_deps", "test_excluded", "test_impact", "test_series"):
     consumer = importlib.import_module(name)
@@ -204,20 +204,26 @@ assert all(sys.modules[name] is decoy for name, decoy in decoys.items())
 
     def test_regenerate_comparison_preserves_bytes_and_mermaid(self):
         ci_checks = cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_checks.py")
-        compare_files = ci_checks._compare_files
+        from unittest.mock import patch
 
+        compare_output = ci_checks._compare_output
         committed = ARCHIVE.parent / "summary.json"
         output = self.directory.parent / "generated.json"
         data = read_expected_bytes(committed.name)
-        output.write_bytes(data)
-        compare_files(committed, output)
-        output.write_bytes(data + b" ")
-        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
-            compare_files(committed, output)
+        with patch.object(ci_checks.expected_json, "read_expected_bytes",
+                          wraps=ci_checks.expected_json.read_expected_bytes) as read:
+            compare_output(committed, data)
+            read.assert_called_once_with(committed.name, directory=committed.parent / "archive")
+        for actual in (data + b" ", data.replace(b"\n", b"\r\n"), b""):
+            self.assertNotEqual(actual, data)
+            with self.subTest(actual=actual[:40]), redirect_stdout(io.StringIO()) as diff:
+                with self.assertRaises(SystemExit):
+                    compare_output(committed, actual)
+                self.assertIn("generated/summary.json", diff.getvalue())
         mermaid = self.directory.parent / "hierarchy.mmd"
         mermaid.write_bytes(b"graph TD\n")
-        output.write_bytes(mermaid.read_bytes())
-        compare_files(mermaid, output)
-        output.write_bytes(b"graph LR\n")
+        compare_output(mermaid, b"graph TD\n")
+        compare_output(mermaid, b"graph TD\r\n")
         with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
-            compare_files(mermaid, output)
+            compare_output(mermaid, b"graph LR\n")
+        self.assertFalse(output.exists())

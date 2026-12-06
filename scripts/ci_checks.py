@@ -13,18 +13,18 @@ cli_args = load_cli_args()
 expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
 
 
-def _compare_files(committed: Path, generated: Path) -> None:
+def _compare_output(committed: Path, actual: bytes) -> None:
     if committed.suffix == ".json":
         expected = expected_json.read_expected_bytes(committed.name, directory=committed.parent / "archive")
-        actual = generated.read_bytes()
         if expected == actual:
             return
         old_lines = expected.decode("utf-8").splitlines(keepends=True)
         new_lines = actual.decode("utf-8").splitlines(keepends=True)
     else:
         old_lines = committed.read_text(encoding="utf-8").splitlines(keepends=True)
-        new_lines = generated.read_text(encoding="utf-8").splitlines(keepends=True)
-    diff = list(difflib.unified_diff(old_lines, new_lines, fromfile=str(committed), tofile=str(generated)))
+        # Match Path.read_text's universal-newline handling without a temporary file.
+        new_lines = actual.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").splitlines(keepends=True)
+    diff = list(difflib.unified_diff(old_lines, new_lines, fromfile=str(committed), tofile="generated/" + committed.name))
     if diff:
         sys.stdout.writelines(diff)
         raise SystemExit(1)
@@ -35,75 +35,68 @@ def cmd_inference(root: Path) -> int:
     clean_env = os.environ.copy()
     for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
         clean_env.pop(key, None)
-    with tempfile.TemporaryDirectory() as tmp:
-        out_path = Path(tmp) / "inferred.json"
-        res = cli_args.run_command_bytes(cli_args.Command([
-            sys.executable, "-S", str(root / "topontology.py"),
-            "tests/fixtures/graph.json", "concepts", "--format", "canonical",
-        ]), cwd=root, env=clean_env)
-        out_path.write_bytes(res.stdout)
-        report = json.loads(out_path.read_text(encoding="utf-8"))
-        table = (root / "TaxOntOy/otl-relations.json").read_bytes()
-        assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json")
-        assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
-        assert report["provenance"]["profile"] == "concepts"
-        assert report["classes"]["hierarchy"]["independent_cycles"] == 1
-        assert report["unclassified_edges"] == 1
+    res = cli_args.run_command_bytes(cli_args.Command([
+        sys.executable, "-S", str(root / "topontology.py"),
+        "tests/fixtures/graph.json", "concepts", "--format", "canonical",
+    ]), cwd=root, env=clean_env)
+    report = json.loads(res.stdout.decode("utf-8"))
+    table = (root / "TaxOntOy/otl-relations.json").read_bytes()
+    assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json")
+    assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
+    assert report["provenance"]["profile"] == "concepts"
+    assert report["classes"]["hierarchy"]["independent_cycles"] == 1
+    assert report["unclassified_edges"] == 1
     cli_args.run_command(cli_args.Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, env=clean_env, capture=False, check=True)
     return 0
 
 
 def cmd_regenerate(root: Path) -> int:
     """Regenerate expected outputs and fail on any diff against committed expectations."""
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp)
-        cases: list[tuple[str, list[str]]] = [
-            ("summary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical"]),
-            ("hierarchy.mmd", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "mermaid", "--class", "hierarchy"]),
-            ("compare.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical"]),
-            ("anomalies.json", ["tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo", "--anomalies", "--format", "canonical"]),
-            ("boundary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked", "--format", "canonical"]),
-            ("series.json", ["series", "tests/fixtures/classes.json", "demo", "--snapshot", "one=tests/fixtures/series-one.json", "--snapshot", "two=tests/fixtures/series-two.json", "--snapshot", "three=tests/fixtures/series-three.json", "--format", "canonical"]),
-            ("series-locks.json", [
-                "series", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock",
-                "--snapshot", "c8184924634965e38c89420c61ef8f3c14a6e2ff=tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json",
-                "--snapshot", "37950ed9ecc10ee0d65dea57fa8223cbb711367c=tests/fixtures/aoi-history/37950ed9ecc10ee0d65dea57fa8223cbb711367c.json",
-                "--snapshot", "bf753d89f797c534292b09bad631ed24d1a9af5a=tests/fixtures/aoi-history/bf753d89f797c534292b09bad631ed24d1a9af5a.json",
-                "--snapshot", "b4d91f117729396c9443a7f86f587ec46f6347f7=tests/fixtures/aoi-history/b4d91f117729396c9443a7f86f587ec46f6347f7.json",
-                "--snapshot", "673fc7b11d94ccad16740c0998683618f2e86254=tests/fixtures/aoi-history/673fc7b11d94ccad16740c0998683618f2e86254.json",
-                "--snapshot", "014afdc6063b8db17135731b24c624e19d3c410f=tests/fixtures/aoi-history/014afdc6063b8db17135731b24c624e19d3c410f.json",
-                "--snapshot", "44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143=tests/fixtures/aoi-history/44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143.json",
-                "--format", "canonical",
-            ]),
-            ("excluded.json", ["excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit", "--format", "canonical"]),
-            ("vendor-lock.json", ["tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock", "--format", "canonical"]),
-            ("impact.json", [
-                "impact",
-                "--lock", "myon-bioinformatics/Aoi=tests/fixtures/aoi-locks/aoi.json",
-                "--lock", "myon-bioinformatics/BlueProbe=tests/fixtures/aoi-locks/blueprobe.json",
-                "--lock", "myon-bioinformatics/DRAgoWing=tests/fixtures/aoi-locks/dragowing.json",
-                "--lock", "myon-bioinformatics/NagoyAction=tests/fixtures/aoi-locks/nagoyaction.json",
-                "--lock", "myon-bioinformatics/PythDRagoras=tests/fixtures/aoi-locks/pythdragoras.json",
-                "--lock", "myon-bioinformatics/QueRyu=tests/fixtures/aoi-locks/queryu.json",
-                "--lock", "myon-bioinformatics/SakAnalytics=tests/fixtures/aoi-locks/sakanalytics.json",
-                "--format", "canonical",
-            ]),
-            ("siblings-declared.json", ["tests/fixtures/siblings/aoi.py", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "aoi-siblings", "--format", "canonical"]),
-            ("siblings-imports.json", ["tests/fixtures/siblings/py-imports.json", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "py-imports", "--format", "canonical"]),
-            ("siblings-deps.json", [
-                "deps",
-                "--declared", "tests/fixtures/siblings/aoi.py",
-                "--import-map", "tests/fixtures/siblings/import-map.json",
-                "--source", "dragowing=tests/fixtures/siblings/dragowing",
-                "--source", "queryu=tests/fixtures/siblings/queryu",
-                "--format", "canonical",
-            ]),
-        ]
-        for filename, arguments in cases:
-            res = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", str(root / "topontology.py"), *arguments]), cwd=root)
-            generated = out / filename
-            generated.write_bytes(res.stdout)
-            _compare_files(root / "tests/expected" / filename, generated)
+    cases: list[tuple[str, list[str]]] = [
+        ("summary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical"]),
+        ("hierarchy.mmd", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "mermaid", "--class", "hierarchy"]),
+        ("compare.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical"]),
+        ("anomalies.json", ["tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo", "--anomalies", "--format", "canonical"]),
+        ("boundary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked", "--format", "canonical"]),
+        ("series.json", ["series", "tests/fixtures/classes.json", "demo", "--snapshot", "one=tests/fixtures/series-one.json", "--snapshot", "two=tests/fixtures/series-two.json", "--snapshot", "three=tests/fixtures/series-three.json", "--format", "canonical"]),
+        ("series-locks.json", [
+            "series", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock",
+            "--snapshot", "c8184924634965e38c89420c61ef8f3c14a6e2ff=tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json",
+            "--snapshot", "37950ed9ecc10ee0d65dea57fa8223cbb711367c=tests/fixtures/aoi-history/37950ed9ecc10ee0d65dea57fa8223cbb711367c.json",
+            "--snapshot", "bf753d89f797c534292b09bad631ed24d1a9af5a=tests/fixtures/aoi-history/bf753d89f797c534292b09bad631ed24d1a9af5a.json",
+            "--snapshot", "b4d91f117729396c9443a7f86f587ec46f6347f7=tests/fixtures/aoi-history/b4d91f117729396c9443a7f86f587ec46f6347f7.json",
+            "--snapshot", "673fc7b11d94ccad16740c0998683618f2e86254=tests/fixtures/aoi-history/673fc7b11d94ccad16740c0998683618f2e86254.json",
+            "--snapshot", "014afdc6063b8db17135731b24c624e19d3c410f=tests/fixtures/aoi-history/014afdc6063b8db17135731b24c624e19d3c410f.json",
+            "--snapshot", "44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143=tests/fixtures/aoi-history/44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143.json",
+            "--format", "canonical",
+        ]),
+        ("excluded.json", ["excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit", "--format", "canonical"]),
+        ("vendor-lock.json", ["tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock", "--format", "canonical"]),
+        ("impact.json", [
+            "impact",
+            "--lock", "myon-bioinformatics/Aoi=tests/fixtures/aoi-locks/aoi.json",
+            "--lock", "myon-bioinformatics/BlueProbe=tests/fixtures/aoi-locks/blueprobe.json",
+            "--lock", "myon-bioinformatics/DRAgoWing=tests/fixtures/aoi-locks/dragowing.json",
+            "--lock", "myon-bioinformatics/NagoyAction=tests/fixtures/aoi-locks/nagoyaction.json",
+            "--lock", "myon-bioinformatics/PythDRagoras=tests/fixtures/aoi-locks/pythdragoras.json",
+            "--lock", "myon-bioinformatics/QueRyu=tests/fixtures/aoi-locks/queryu.json",
+            "--lock", "myon-bioinformatics/SakAnalytics=tests/fixtures/aoi-locks/sakanalytics.json",
+            "--format", "canonical",
+        ]),
+        ("siblings-declared.json", ["tests/fixtures/siblings/aoi.py", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "aoi-siblings", "--format", "canonical"]),
+        ("siblings-imports.json", ["tests/fixtures/siblings/py-imports.json", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "py-imports", "--format", "canonical"]),
+        ("siblings-deps.json", [
+            "deps",
+            "--declared", "tests/fixtures/siblings/aoi.py",
+            "--import-map", "tests/fixtures/siblings/import-map.json",
+            "--source", "dragowing=tests/fixtures/siblings/dragowing",
+            "--source", "queryu=tests/fixtures/siblings/queryu",
+            "--format", "canonical",
+        ]),
+    ]
+    for filename, arguments in cases:
+        res = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", str(root / "topontology.py"), *arguments]), cwd=root)
+        _compare_output(root / "tests/expected" / filename, res.stdout)
     return 0
 
 
