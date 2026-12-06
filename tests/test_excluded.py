@@ -1,13 +1,10 @@
 """Excluded-relation impact, including the depends_on alias and source mutants."""
-import json
-import tempfile
-import unittest
+import json, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots
-import topontology
+import _clear_roots, topontology
 from test_series import load_mutant
-from test_topontology import ROOT, run_cli
+from test_topontology import read_expected_json, ROOT, run_cli
 
 GRAPH = ROOT / "tests/fixtures/excluded-graph.json"
 TABLE = ROOT / "tests/fixtures/excluded-relations.json"
@@ -287,7 +284,7 @@ class ExcludedCliTests(unittest.TestCase):
             "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/excluded.json").read_text(encoding="utf-8")
+        expected = read_expected_json("excluded.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(body["tool"]["version"], topontology.__version__)

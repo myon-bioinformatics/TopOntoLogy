@@ -1,13 +1,9 @@
 """Snapshot series and vendor-lock graphs, including source-level mutants."""
-import importlib.util
-import json
-import tempfile
-import unittest
+import importlib.util, json, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots
-import topontology
-from test_topontology import ROOT, run_cli
+import _clear_roots, topontology
+from test_topontology import read_expected_json, ROOT, run_cli
 
 CLASSES = {"narrower": "hierarchy", "similarTo": "similarity"}
 
@@ -212,7 +208,7 @@ class SeriesCliTests(unittest.TestCase):
             "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/series.json").read_text(encoding="utf-8")
+        expected = read_expected_json("series.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(body["tool"]["version"], topontology.__version__)
@@ -360,7 +356,7 @@ class SeriesCliTests(unittest.TestCase):
             "--graph-format", "vendor-lock", "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/vendor-lock.json").read_text(encoding="utf-8")
+        expected = read_expected_json("vendor-lock.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(body["classes"]["dependency"]["edges"], 2)
@@ -566,7 +562,7 @@ class AoiLockHistoryTests(unittest.TestCase):
             args.extend(["--snapshot", f"{item['commit']}=tests/fixtures/aoi-history/{item['fixture']}"])
         code, out, err = run_cli(*args)
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/series-locks.json").read_text(encoding="utf-8")
+        expected = read_expected_json("series-locks.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(len(body["provenance"]["snapshots"]), 7)

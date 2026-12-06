@@ -1,22 +1,16 @@
 """Hand-computed graphs for class metrics, comparison, and deterministic CLI output."""
-import hashlib
-import io
-import json
-import os
-import sys
-import tempfile
-import unittest
+import hashlib, io, json, os, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-import _clear_roots
-import topontology
+import _clear_roots, topontology
 from topolib import load_cli_args, onto_path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "topontology.py"
 
 cli_args = load_cli_args()
+read_expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py").read_expected_json
 
 CONCEPTS = {
     "narrower": "hierarchy",
@@ -275,7 +269,7 @@ class CliTests(unittest.TestCase):
         flagged, flagged_out, flagged_err = run_cli(
             "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--json")
         self.assertEqual(flagged, 0, flagged_err)
-        expected = (ROOT / "tests/expected/summary.json").read_text(encoding="utf-8")
+        expected = read_expected_json("summary.json")
         self.assertEqual(out, expected)
         self.assertEqual(other, expected)
         self.assertEqual(flagged_out, expected)
@@ -318,7 +312,7 @@ class CliTests(unittest.TestCase):
             "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
             "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical")
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/compare.json").read_text(encoding="utf-8")
+        expected = read_expected_json("compare.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         left = body["provenance"]["left"]
@@ -373,7 +367,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertEqual(out, "")
             self.assertEqual(dest.read_text(encoding="utf-8"),
-                             (ROOT / "tests/expected/summary.json").read_text(encoding="utf-8"))
+                             read_expected_json("summary.json"))
 
     def test_rejected_flag_combinations(self):
         self.assertEqual(run_cli(
@@ -629,7 +623,7 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             self.assertNotIn("Traceback", err)
 
     def test_short_form_ignores_dropped_env_vars(self):
-        expected = (ROOT / "tests/expected/summary.json").read_text(encoding="utf-8")
+        expected = read_expected_json("summary.json")
         code, out, err = run_cli(
             "tests/fixtures/graph.json", "demo",
             "--classification", "tests/fixtures/classes.json",
@@ -797,5 +791,5 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
             "--json", "--format", "canonical")
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/summary.json").read_text(encoding="utf-8")
+        expected = read_expected_json("summary.json")
         self.assertEqual(out, expected)

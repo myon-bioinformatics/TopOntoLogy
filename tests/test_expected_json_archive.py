@@ -1,0 +1,223 @@
+"""Regression contract for the CCCC-backed expected JSON pilot."""
+
+import hashlib, io, json, shutil, sys, tempfile, unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import patch
+
+from topolib import load_cli_args
+
+ROOT = Path(__file__).resolve().parents[1]
+cli_args = load_cli_args()
+expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
+ARCHIVE, EXPECTED_NAMES = expected_json.ARCHIVE, expected_json.EXPECTED_NAMES
+read_expected_bytes, read_expected_json = expected_json.read_expected_bytes, expected_json.read_expected_json
+
+
+class ExpectedJsonArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name) / "archive"
+        shutil.copytree(ARCHIVE, self.directory)
+        self.path = self.directory / "manifest.json"
+        self.manifest = json.loads(self.path.read_bytes())
+        self.ccz = self.directory / self.manifest["file"]["name"]
+
+    def write_manifest(self):
+        self.path.write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def test_every_original_byte_and_git_blob(self):
+        original = ARCHIVE.parent
+        self.assertEqual({p.name for p in original.glob("*.json")}, EXPECTED_NAMES)
+        self.assertEqual({row["name"] for row in self.manifest["members"]}, EXPECTED_NAMES)
+        for row in self.manifest["members"]:
+            with self.subTest(name=row["name"]):
+                data = read_expected_bytes(row["name"], directory=self.directory)
+                self.assertEqual(data, (original / row["name"]).read_bytes())
+                self.assertEqual(len(data), row["bytes"])
+                self.assertEqual(hashlib.sha256(data).hexdigest(), row["sha256"])
+                self.assertEqual(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest(), row["git_blob_sha"])
+                self.assertEqual(read_expected_json(row["name"], directory=self.directory), data.decode("utf-8"))
+                self.assertIsNotNone(json.loads(data))
+        self.assertEqual(sum(row["bytes"] for row in self.manifest["members"]),
+                         sum((original / name).stat().st_size for name in EXPECTED_NAMES))
+
+    def test_two_storage_files_including_manifest(self):
+        self.assertEqual({p.name for p in self.directory.iterdir()}, {"manifest.json", self.ccz.name})
+        self.assertEqual(self.ccz.stat().st_size, self.manifest["file"]["bytes"])
+        total = self.ccz.stat().st_size + self.path.stat().st_size
+        self.assertLess(total, sum(row["bytes"] for row in self.manifest["members"]))
+
+    def test_unknown_name_does_not_fall_back(self):
+        (self.directory.parent / "unknown.json").write_text("{}", encoding="utf-8")
+        for name in ("unknown.json", "../summary.json", "hierarchy.mmd"):
+            with self.subTest(name=name), self.assertRaises(KeyError):
+                read_expected_bytes(name, directory=self.directory)
+
+    def test_missing_archive_does_not_fall_back_to_loose_json(self):
+        (self.directory.parent / "summary.json").write_text("{}", encoding="utf-8")
+        self.ccz.unlink()  # private copy only
+        with self.assertRaises(KeyError):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_missing_manifest(self):
+        self.path.unlink()  # private copy only
+        with self.assertRaises(FileNotFoundError):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_corrupt_ccz(self):
+        data = bytearray(self.ccz.read_bytes())
+        data[-1] ^= 1
+        self.ccz.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "sha256 mismatch"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_truncated_ccz_even_with_updated_outer_receipt(self):
+        data = self.ccz.read_bytes()[:-1]
+        self.ccz.write_bytes(data)
+        self.manifest["file"].update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        self.write_manifest()
+        with self.assertRaises(ValueError):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_bad_archive_size(self):
+        self.manifest["archive"]["bytes"] -= 1
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "checkpoint size"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_bad_filename(self):
+        self.manifest["file"]["name"] = "../summary.json"
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "filename"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_wrong_schema(self):
+        self.manifest["schema"] = "unsupported"
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_missing_duplicate_and_unexpected_members(self):
+        original = self.manifest["members"][:]
+        variants = [original[:-1], original[:-1] + [original[0]],
+                    original[:-1] + [dict(original[-1], name="extra.json")]]
+        for rows in variants:
+            with self.subTest(rows=len(rows)):
+                self.manifest["members"] = rows
+                self.write_manifest()
+                with self.assertRaisesRegex(ValueError, "member names"):
+                    read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_wrong_digest_of_nonselected_member(self):
+        self.manifest["members"][0]["sha256"] = "0" * 64
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "members differ"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_wrong_member_size(self):
+        self.manifest["members"][0]["bytes"] += 1
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "members differ"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_extra_archive_member_with_valid_receipts(self):
+        cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
+        source = self.directory.parent / "source"
+        source.mkdir()
+        for name in EXPECTED_NAMES:
+            shutil.copyfile(ARCHIVE.parent / name, source / name)
+        (source / "extra.json").write_bytes(b"{}\n")
+        tar = self.directory.parent / "extra.tar"
+        receipt = cccc.archive_pack(source, tar)
+        data, key = tar.read_bytes(), receipt["sha256"]
+        cccc.BinaryCache(self.directory)[key] = data
+        entry = self.directory / (key + ".ccz")
+        self.manifest["archive"] = {"bytes": len(data), "sha256": key}
+        self.manifest["file"] = {"name": entry.name, "bytes": entry.stat().st_size,
+                                 "sha256": hashlib.sha256(entry.read_bytes()).hexdigest()}
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, "members differ"):
+            read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_missing_outer_receipt(self):
+        for key in ("sha256", "bytes"):
+            with self.subTest(key=key):
+                original = self.manifest["file"][key]
+                self.manifest["file"][key] = None
+                self.write_manifest()
+                with self.assertRaisesRegex(ValueError, "receipt"):
+                    read_expected_bytes("summary.json", directory=self.directory)
+                self.manifest["file"][key] = original
+
+    def test_same_named_modules_do_not_redirect_consumers(self):
+        code = '''
+import importlib, sys
+from pathlib import Path
+from types import ModuleType
+from topolib import load_cli_args
+
+root = Path.cwd()
+package = ModuleType("scripts")
+package.__path__ = []
+sys.modules["scripts"] = package
+decoys = {}
+for name in ("scripts.expected_json", "scripts.ci_checks"):
+    decoy = ModuleType(name)
+    decoy.__file__ = str(root / "elsewhere" / (name.rsplit(".", 1)[1] + ".py"))
+    decoys[name] = sys.modules[name] = decoy
+    setattr(package, name.rsplit(".", 1)[1], decoy)
+
+loader = load_cli_args()
+ci_checks = loader.load_vendored("topontology_ci_checks", root / "scripts/ci_checks.py")
+reader = sys.modules["topontology_expected_json"]
+assert Path(reader.__file__).resolve() == root / "scripts/expected_json.py"
+assert ci_checks.expected_json is reader
+original = root / "tests/expected/summary.json"
+ci_checks._compare_files(original, original)
+sys.path.insert(0, str(root / "tests"))
+for name in ("test_topontology", "test_anomalies", "test_deps", "test_excluded", "test_impact", "test_series"):
+    consumer = importlib.import_module(name)
+    assert consumer.read_expected_json is reader.read_expected_json
+    assert consumer.read_expected_json("summary.json").encode("utf-8") == original.read_bytes()
+assert all(sys.modules[name] is decoy for name, decoy in decoys.items())
+'''
+        result = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", "-c", code]), cwd=ROOT)
+        self.assertEqual(result.returncode, 0)
+
+    def test_canonical_name_from_another_source_is_rejected(self):
+        for name in ("topontology_expected_json", "topontology_cacherecycle"):
+            with self.subTest(name=name), patch.dict(sys.modules):
+                decoy = ModuleType(name)
+                decoy.__file__ = str(self.directory / "other.py")
+                sys.modules[name] = decoy
+                sys.modules.pop("topontology_ci_checks", None)
+                with self.assertRaisesRegex(ImportError, "another source"):
+                    if name == "topontology_expected_json":
+                        cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_checks.py")
+                    else:
+                        read_expected_bytes("summary.json", directory=self.directory)
+                self.assertIs(sys.modules[name], decoy)
+                self.assertNotIn("topontology_ci_checks", sys.modules)
+
+    def test_regenerate_comparison_preserves_bytes_and_mermaid(self):
+        ci_checks = cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_checks.py")
+        compare_files = ci_checks._compare_files
+
+        committed = ARCHIVE.parent / "summary.json"
+        output = self.directory.parent / "generated.json"
+        data = read_expected_bytes(committed.name)
+        output.write_bytes(data)
+        compare_files(committed, output)
+        output.write_bytes(data + b" ")
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            compare_files(committed, output)
+        mermaid = self.directory.parent / "hierarchy.mmd"
+        mermaid.write_bytes(b"graph TD\n")
+        output.write_bytes(mermaid.read_bytes())
+        compare_files(mermaid, output)
+        output.write_bytes(b"graph LR\n")
+        with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            compare_files(mermaid, output)
