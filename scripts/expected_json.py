@@ -17,11 +17,17 @@ EXPECTED_NAMES = frozenset((
 MAX_BYTES = 1 << 20
 
 
-def read_expected_bytes(name: str, *, directory: Path = ARCHIVE) -> bytes:
-    """Fail closed on missing, altered or unexpected members; never read loose JSON."""
+def read_expected_many(requested, *, directory: Path = ARCHIVE) -> dict[str, bytes]:
+    """Restore once and validate the full manifest before returning selected bytes."""
     cccc = load_cli_args().load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
-    if name not in EXPECTED_NAMES:
-        raise KeyError(name)
+    if isinstance(requested, (str, bytes)):
+        raise TypeError("requested must be an iterable of names")
+    requested = tuple(requested)
+    for name in requested:
+        if name not in EXPECTED_NAMES:
+            raise KeyError(name)
+    if not requested or len(requested) != len(set(requested)):
+        raise ValueError("expected a nonempty unique member selection")
     directory = Path(directory)
     manifest = json.loads((directory / "manifest.json").read_bytes())
     if (manifest["schema"], manifest["repository"], manifest["source_directory"], manifest["storage"]) != (
@@ -51,13 +57,15 @@ def read_expected_bytes(name: str, *, directory: Path = ARCHIVE) -> bytes:
     with tempfile.TemporaryDirectory(prefix="topontology-golden-") as temp:
         tar = Path(temp) / "verified.tar"
         tar.write_bytes(restored)
-        actual = cccc.archive_list(tar)
+        actual, data = cccc.archive_read_many(tar, requested, max_bytes=MAX_BYTES)
         if len(actual) != len(expected) or {row["name"]: row for row in actual} != expected:
             raise cccc.IntegrityError("golden archive members differ from manifest")
-        output = Path(temp) / name
-        cccc.archive_get(tar, name, output, max_bytes=expected[name]["bytes"],
-                         sha256=expected[name]["sha256"], archive_sha256=key)
-        return output.read_bytes()
+        return data
+
+
+def read_expected_bytes(name: str, *, directory: Path = ARCHIVE) -> bytes:
+    """Read one member through the same verified batch path."""
+    return read_expected_many((name,), directory=directory)[name]
 
 
 def read_expected_json(name: str, *, directory: Path = ARCHIVE) -> str:

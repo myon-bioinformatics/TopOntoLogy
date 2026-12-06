@@ -42,7 +42,7 @@ from typing import Iterable, Iterator
 
 __all__ = ["put", "get", "entry", "ls", "drop", "derive", "resize", "ico", "sync", "temporary_cache", "spell", "unspell",
            "spell_alphabet", "IntegrityError", "verify_stream", "DeflateWriter", "inflate_verified", "BinaryCache", "measure_binary_cache",
-           "archive_write", "archive_pack", "archive_list", "archive_get", "verify_zip_archive", "main"]
+           "archive_write", "archive_pack", "archive_list", "archive_get", "archive_read_many", "verify_zip_archive", "main"]
 __version__ = "0.2.0"
 
 STORE = Path(__file__).with_name("store.jsonl")
@@ -901,12 +901,14 @@ def archive_pack(source: Path, out: Path) -> dict:
 
 
 def _scan(path: Path, *, selected: str | None = None,
-          partial: Path | None = None, max_bytes: int = 1 << 30) -> list[dict]:
-    """Read and hash all bodies; stage one requested member but never publish it."""
+          partial: Path | None = None, max_bytes: int = 1 << 30,
+          captured: dict[str, bytes | None] | None = None) -> list[dict]:
+    """Read/hash all bodies; stage selected data privately until validation."""
     if type(max_bytes) is not int or max_bytes < 0:
         raise ValueError("max_bytes must be a nonnegative integer")
     names: set[str] = set()
     records = []
+    captured_bytes = 0
     try:
         with tarfile.open(path, mode="r|") as archive:
             for member in archive:
@@ -924,17 +926,25 @@ def _scan(path: Path, *, selected: str | None = None,
                     raise IntegrityError(f"invalid tar member size: {name}")
                 if name == selected and member.size > max_bytes:
                     raise IntegrityError(f"member exceeds --max-bytes: {name}")
+                collect = captured is not None and name in captured
+                if collect and member.size > max_bytes - captured_bytes:
+                    raise IntegrityError("selected tar members exceed max_bytes")
                 source = archive.extractfile(member)
                 if source is None:
                     raise IntegrityError(f"missing tar body: {name}")
                 digest, count = hashlib.sha256(), 0
-                with source, (open(partial, "wb") if partial is not None and name == selected
+                buffer = io.BytesIO() if collect else None
+                with source, (buffer if buffer is not None else
+                              open(partial, "wb") if partial is not None and name == selected
                               else nullcontext()) as dest:
                     while block := source.read(_CHUNK):
                         digest.update(block)
                         count += len(block)
                         if dest is not None:
                             dest.write(block)
+                    if buffer is not None:
+                        captured[name] = buffer.getvalue()
+                        captured_bytes += count
                 if count != member.size:
                     raise IntegrityError(f"truncated tar member: {name}")
                 records.append({"name": name, "bytes": count, "sha256": digest.hexdigest()})
@@ -955,6 +965,29 @@ def _scan(path: Path, *, selected: str | None = None,
 def archive_list(archive: Path) -> list[dict]:
     """Verify/read all regular file bodies and return JSON-friendly entries."""
     return _scan(Path(archive))
+
+
+def archive_read_many(archive: Path, members: Iterable[str], *, max_bytes: int) -> tuple[list[dict], dict[str, bytes]]:
+    """Hash all regular bodies and return selected bytes after full TAR validation.
+
+    max_bytes bounds the combined selected payload, not total archive I/O.
+    Returned records include unselected members for caller-owned receipt checks.
+    Use an immutable/private archive and compare trusted digests for identity.
+    """
+    if isinstance(members, (str, bytes)):
+        raise TypeError("members must be an iterable of names, not text")
+    captured: dict[str, bytes | None] = {}
+    for member in members:
+        name = _safe_name(member)
+        if name in captured:
+            raise IntegrityError(f"duplicate requested tar member: {name}")
+        captured[name] = None
+    if not captured:
+        raise ValueError("at least one tar member is required")
+    records = _scan(Path(archive), max_bytes=max_bytes, captured=captured)
+    if any(data is None for data in captured.values()):
+        raise IntegrityError("requested tar member not found")
+    return records, {name: data for name, data in captured.items() if data is not None}
 
 
 def archive_get(archive: Path, member: str, out: Path, *, max_bytes: int = 1 << 30,

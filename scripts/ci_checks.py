@@ -13,9 +13,9 @@ cli_args = load_cli_args()
 expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
 
 
-def _compare_output(committed: Path, actual: bytes) -> None:
+def _compare_output(committed: Path, actual: bytes, *, golden: dict[str, bytes]) -> None:
     if committed.suffix == ".json":
-        expected = expected_json.read_expected_bytes(committed.name, directory=committed.parent / "archive")
+        expected = golden[committed.name]
         if expected == actual:
             return
         old_lines = expected.decode("utf-8").splitlines(keepends=True)
@@ -94,9 +94,13 @@ def cmd_regenerate(root: Path) -> int:
             "--format", "canonical",
         ]),
     ]
+    names = tuple(filename for filename, _ in cases if filename.endswith(".json"))
+    if len(names) != len(expected_json.EXPECTED_NAMES) or set(names) != expected_json.EXPECTED_NAMES:
+        raise ValueError("regeneration cases differ from the golden JSON inventory")
+    golden = expected_json.read_expected_many(names, directory=root / "tests/expected/archive")
     for filename, arguments in cases:
         res = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", str(root / "topontology.py"), *arguments]), cwd=root)
-        _compare_output(root / "tests/expected" / filename, res.stdout)
+        _compare_output(root / "tests/expected" / filename, res.stdout, golden=golden)
     return 0
 
 
