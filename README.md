@@ -15,7 +15,7 @@
 
 ![TaxOntOy の関係分類表と OnTautoLogy のグラフを組み合わせ、分類ごとに閉路・連結成分・到達可能性などを調べ、JSON・テキスト・Mermaid 図に出力する流れ](docs/assets/repository-concept.jpg)
 
-グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.json` を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.11 以降の標準ライブラリだけを使います。
+グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.json` を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.12 以降の標準ライブラリだけを使います。
 
 ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `ontolib.knowledgegraph` のグラフ操作を利用します。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
 

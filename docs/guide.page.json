@@ -11,7 +11,7 @@
       "items": [
         "🧭 構造を調べる",
         "🔒 読み取り専用・ネットワークに出ない",
-        "🐍 Python 3.11+"
+        "🐍 Python 3.12+"
       ]
     },
     {
@@ -27,7 +27,7 @@
               "blocks": [
                 {
                   "type": "text",
-                  "text": "Python 3.11+ と git が必要です。ONTO・TaxOntOy・OnTautoLogy を隣のフォルダに置くと、場所を自動で見つけます。"
+                  "text": "Python 3.12+ と git が必要です。ONTO・TaxOntOy・OnTautoLogy を隣のフォルダに置くと、場所を自動で見つけます。"
                 },
                 {
                   "type": "output",
