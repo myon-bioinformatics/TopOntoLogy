@@ -1,15 +1,11 @@
 """Declared SIBLINGS paths against imports parsed from local source trees."""
-import hashlib
-import json
-import tempfile
-import unittest
+import hashlib, json, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import _clear_roots
-import topontology
+import _clear_roots, topontology
 from test_series import load_mutant
-from test_topontology import ROOT, run_cli
+from test_topontology import read_expected_json, ROOT, run_cli
 
 FIXTURE = ROOT / "tests" / "fixtures" / "siblings"
 DECLARED = FIXTURE / "aoi.py"
@@ -137,7 +133,7 @@ class RealSiblingTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(code, 0)
         body = json.loads(out)
-        expected = (ROOT / "tests/expected/siblings-declared.json").read_text(encoding="utf-8")
+        expected = read_expected_json("siblings-declared.json")
         self.assertEqual(out, expected)
         row = body["classes"]["declared"]
         self.assertEqual(row["edges"], 20)
@@ -159,7 +155,7 @@ class RealSiblingTests(unittest.TestCase):
             "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
-        self.assertEqual(out, (ROOT / "tests/expected/siblings-imports.json").read_text(encoding="utf-8"))
+        self.assertEqual(out, read_expected_json("siblings-imports.json"))
         body = json.loads(out)
         self.assertEqual(body["classes"]["actual"]["edges"], 7)
         self.assertEqual(body["classes"]["actual"]["multiple_sources"], ["queryu/ask"])
@@ -455,7 +451,7 @@ class DepsCliTests(unittest.TestCase):
     def test_canonical_output_and_text(self):
         code, out, err = run_cli(*self._args("--format", "canonical"))
         self.assertEqual(code, 0, err)
-        self.assertEqual(out, (ROOT / "tests/expected/siblings-deps.json").read_text(encoding="utf-8"))
+        self.assertEqual(out, read_expected_json("siblings-deps.json"))
         code, text, err = run_cli(*self._args("--format", "text"))
         self.assertEqual(code, 0, err)
         self.assertIn(f"tool: topontology {topontology.__version__}", text)

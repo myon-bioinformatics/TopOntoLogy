@@ -89,11 +89,41 @@ JSON はキー順を固定した一つの文書です。`--format canonical` と
 
 分類の境界を動かすときは、右の分類から左の分類を引きます。`--boundary 別の分類表` はもう一つの表と比べます。`--merge 分類 --merge 分類 --into 新しい分類` は二つの分類を一つにまとめ、`--split 分類 --assign 関係=分類` は指定した関係を別の分類へ移します。`--assign` は繰り返して複数の関係を移せます。どちらの出自にもグラフと分類表のパスと sha256 が入り、まとめ方や分割は `mapping` に残します。
 
-`tests/expected/` は、この決定的な出力を fixture から再生成したものです。CI が同じコマンドを実行し、差分があれば失敗します。
-
 ノード ID は JSON の型のまま集計します。数値の `1` と文字列の `"1"` は別の頂点です。弱連結成分の起点や並びは `(型名, 文字列化した値)` で決め、比較できない型が混ざっても落ちません。`--format text` と Mermaid では表示のために文字列化します。同じ表示になる ID が複数あるとき、Mermaid の枠ラベルでも文字列以外を `型名:値` と書いて区別します（名前が重複しない節は、そのまま出します）。JSON では元の型のまま出します。
 
 辺に `kind` も `relation` もないときは、トレースバックではなく `ValueError` を標準エラーに出して終了コード 1 で終わります。
+
+### 回帰用JSONの保管と更新
+
+`tests/expected/` は、決定的な出力を fixture から再生成したものです。
+12個のJSON原本を保持し、テストとCIは `tests/expected/archive/` の単一TARを
+CCCCで圧縮した `.ccz` と `manifest.json` から期待値を読みます。
+`scripts/expected_json.py` が外側CCZ、復元TAR、全memberのサイズとSHA-256を照合し、
+欠落・破損・未宣言memberがあれば失敗します。原本へのフォールバックはありません。
+原本と復元結果の全バイト・Git blob IDの一致も回帰テストで検証します。
+`hierarchy.mmd` は従来どおり比較します。
+
+初期コーパスの出自は TopOntoLogy `3f4e4573f5bda9b71d634d4ea5aa8613477cf656`、
+圧縮・検証APIの提供元は CaChereCyCle `99f8ef0c55a3769199ed09b56e4cb409f85ed2c4` です。
+提供元のソースとライセンスの固定情報は `vendor.lock.json` に記録しています。
+CCCCはこのテスト／CI経路でのみ使用します。ヘルパーとCIモジュールは既存
+`cli_args.load_vendored` に固有名と実ファイルを渡して読み込み、別リポジトリの
+同名 `scripts` モジュールとの取り違えを避けます。固有名が別のソースに
+占有されている場合も、黙って使い続けず拒否します。
+
+期待値を更新するときは、原本とarchive／manifestを一組としてレビューします。
+
+1. 対象JSON原本だけを一時ディレクトリへ集めます。`tests/expected/` 全体を
+   packすると既存archiveやMermaidも含まれるため、そのまま入力しません。
+2. 固定版CCCCの `archive_pack` でTARを作り、TARのSHA-256をキーに
+   `BinaryCache` へ格納します。圧縮やTAR処理をこちらで再実装しません。
+3. 実際の入力コミットと各原本のサイズ・SHA-256・Git blob ID、TARとCCZの
+   サイズ・SHA-256をmanifestに記録し、原本と2つの格納ファイルを同時に更新します。
+   メンバー名を変える場合は `EXPECTED_NAMES` と実際の呼び出し側も更新します。
+   CCCCの初期コーパス用固定テストは、将来変更された期待値の生成器ではありません。
+4. 既存CIの `coverage`、`inference`、`regenerate`、`taxontoy-table` を実行します。
+   `regenerate` は同じCLIコマンドを実行して期待値との全バイト一致を確認する検査で、
+   期待値やmanifestを自動で書き換えません。
 
 ## OnTautoLogy のグラフ手続き
 

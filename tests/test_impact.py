@@ -1,13 +1,10 @@
 """Reverse reachability of vendor-lock/1 fleets, including the Aoi snapshot."""
-import json
-import tempfile
-import unittest
+import json, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots
-import topontology
+import _clear_roots, topontology
 from test_series import load_mutant
-from test_topontology import ROOT, run_cli
+from test_topontology import read_expected_json, ROOT, run_cli
 
 AOI = ROOT / "tests/fixtures/aoi-locks"
 COMMIT = "320126983a992e30730350c5e9b0e4051c0d33d4"
@@ -278,7 +275,7 @@ class ImpactCliTests(unittest.TestCase):
     def test_canonical_output_and_text(self):
         code, out, err = run_cli(*_aoi_cli_args(), "--format", "canonical")
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/impact.json").read_text(encoding="utf-8")
+        expected = read_expected_json("impact.json")
         self.assertEqual(out, expected)
         code, json_out, err = run_cli(*_aoi_cli_args(), "--json")
         self.assertEqual(code, 0, err)

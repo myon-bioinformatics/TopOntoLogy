@@ -1,13 +1,9 @@
 """Hand-computed sigma bands and class-boundary deltas."""
-import json
-import statistics
-import tempfile
-import unittest
+import json, statistics, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots
-import topontology
-from test_topontology import ROOT, run_cli
+import _clear_roots, topontology
+from test_topontology import read_expected_json, ROOT, run_cli
 
 STAR = {"to": "star"}
 
@@ -250,7 +246,7 @@ class AnomalyCliTests(unittest.TestCase):
             "tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo",
             "--anomalies", "--format", "canonical")
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/anomalies.json").read_text(encoding="utf-8")
+        expected = read_expected_json("anomalies.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(body["tool"]["version"], topontology.__version__)
@@ -312,7 +308,7 @@ class AnomalyCliTests(unittest.TestCase):
             "--merge", "hierarchy", "--merge", "similarity", "--into", "linked",
             "--format", "canonical")
         self.assertEqual(code, 0, err)
-        expected = (ROOT / "tests/expected/boundary.json").read_text(encoding="utf-8")
+        expected = read_expected_json("boundary.json")
         self.assertEqual(out, expected)
         body = json.loads(out)
         self.assertEqual(body["provenance"]["left"]["classification"]["sha256"],

@@ -2,15 +2,7 @@
 
 from __future__ import annotations
 
-import argparse
-import difflib
-import hashlib
-import json
-import os
-import shutil
-import subprocess
-import sys
-import tempfile
+import argparse, difflib, hashlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -18,11 +10,20 @@ if str(ROOT) not in sys.path:
 from topolib import load_cli_args
 
 cli_args = load_cli_args()
+expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
 
 
 def _compare_files(committed: Path, generated: Path) -> None:
-    old_lines = committed.read_text(encoding="utf-8").splitlines(keepends=True)
-    new_lines = generated.read_text(encoding="utf-8").splitlines(keepends=True)
+    if committed.suffix == ".json":
+        expected = expected_json.read_expected_bytes(committed.name, directory=committed.parent / "archive")
+        actual = generated.read_bytes()
+        if expected == actual:
+            return
+        old_lines = expected.decode("utf-8").splitlines(keepends=True)
+        new_lines = actual.decode("utf-8").splitlines(keepends=True)
+    else:
+        old_lines = committed.read_text(encoding="utf-8").splitlines(keepends=True)
+        new_lines = generated.read_text(encoding="utf-8").splitlines(keepends=True)
     diff = list(difflib.unified_diff(old_lines, new_lines, fromfile=str(committed), tofile=str(generated)))
     if diff:
         sys.stdout.writelines(diff)
