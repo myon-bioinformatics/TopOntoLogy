@@ -1,4 +1,4 @@
-"""Exercise real TopOntoLogy output with obsolete ONTO paths removed by xprobe."""
+"""Exercise real TopOntoLogy output under xprobe deletion, relocation and rename."""
 import json
 import os
 import shutil
@@ -42,15 +42,20 @@ class OntoRelocationTests(unittest.TestCase):
             layout = {name: name for name in names}
 
             def observe(workspace, placements):
-                env = {k: v for k, v in os.environ.items() if k not in
-                       ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH", "PYTHONHOME")}
+                # Only OS bootstrap variables are inherited, never tokens, provider
+                # roots or Python search paths. Temporary writes stay in the snapshot.
+                env = cli_args.build_env({
+                    **{key: os.environ[key] for key in ("SystemRoot", "WINDIR")
+                       if key in os.environ},
+                    "TMP": str(workspace), "TEMP": str(workspace), "TMPDIR": str(workspace),
+                }, inherit=False)
                 result = cli_args.run_command_bytes(cli_args.Command([
-                    sys.executable, "-E", "-s", "-S",
+                    sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8",
                     str(placements["topontology.py"]), "tests/fixtures/graph.json",
                     "tests/fixtures/classes.json", "demo", "--format", "canonical",
                     "--onto-root", str(placements["ONTO/ontolib/__init__.py"].parents[1].relative_to(workspace)),
                     "--otl-root", str(placements["OnTautoLogy/tautolib/__init__.py"].parents[1].relative_to(workspace))]), cwd=workspace,
-                    env=env, timeout=30)
+                    env=env, timeout=30, max_output_bytes=1_000_000)
                 self.assertEqual(json.loads(result.stdout)["classes"]["hierarchy"]["independent_cycles"], 1)
                 return result.stdout
 
@@ -73,6 +78,21 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertTrue(report["candidate_attempted"])
             self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
             self.assertEqual(report["mutation_plan"]["relative_paths_changed"], 6)
+
+            # Rename an internal function and its real call site together. Public
+            # CLI arguments, the provider contracts and canonical JSON stay fixed.
+            original_cli = (stage / "topontology.py").read_bytes()
+            options = {"python_renames": {"topontology.py": {"_load_graph_api": "_probe_graph_api"}}}
+            for trial_layout, moved in ((clean, 0), (relocated, 6)):
+                with self.subTest(relative_paths_changed=moved):
+                    renamed = xprobe.relocation_probe(stage, trial_layout, observe=observe, **options)
+                    self.assertEqual(renamed["status"], "pass", renamed)
+                    self.assertTrue(renamed["candidate_attempted"])
+                    self.assertEqual(renamed["baseline_sha256"], report["baseline_sha256"])
+                    self.assertEqual(renamed["baseline_sha256"], renamed["relocated_sha256"])
+                    self.assertEqual(renamed["mutation_plan"]["contents_changed"], 1)
+                    self.assertEqual(renamed["mutation_plan"]["relative_paths_changed"], moved)
+                    self.assertEqual((stage / "topontology.py").read_bytes(), original_cli)
 
             result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
