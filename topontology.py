@@ -2372,15 +2372,6 @@ def _disjoint_rows(name, value):
     return rows
 
 
-def _edges_of_class(graph, classes, category):
-    chosen = []
-    for edge in graph["edges"]:
-        relation = edge_relation(edge)
-        if relation in classes and classes[relation] == category:
-            chosen.append(edge)
-    return chosen
-
-
 def _edges_of_relation(graph, name):
     return [edge for edge in graph["edges"] if edge_relation(edge) == name]
 
@@ -2522,7 +2513,7 @@ def _property_result(spec, witness):
 
 def _subject_edges(graph, classes, spec):
     if spec["scope"] == "class":
-        return _edges_of_class(graph, classes, spec["name"])
+        return _edges_in_class(graph, classes, spec["name"])
     return _edges_of_relation(graph, spec["name"])
 
 
