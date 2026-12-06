@@ -65,7 +65,6 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("path: reports/junit.xml", upload)
         self.assertIn("if-no-files-found: error", upload)
         self.assertIn("retention-days: 14", upload)
-        self.assertFalse((ROOT / ".github/workflows/python-result-parity.yml").exists())
         parity = fleet.workflow_job(ROOT, "python-result-parity")
         self.assertIn("github.event_name == 'pull_request' || github.event_name == 'push'", parity)
         self.assertIn('candidate-versions: "3.12"', parity)

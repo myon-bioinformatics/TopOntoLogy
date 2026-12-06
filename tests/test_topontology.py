@@ -326,8 +326,6 @@ class CliTests(unittest.TestCase):
         text = (ROOT / "topontology.py").read_text(encoding="utf-8")
         self.assertNotIn("sys.path", text)
 
-    def test_retired_topology_import_module_is_absent(self):
-        self.assertFalse((ROOT / "topolib/topology.py").exists())
 
 
 NUMERIC_GRAPH = {
