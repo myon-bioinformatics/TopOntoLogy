@@ -66,7 +66,7 @@
     },
     {
       "repository": "myon-bioinformatics/CaChereCyCle",
-      "ref": "99f8ef0c55a3769199ed09b56e4cb409f85ed2c4",
+      "ref": "main",
       "commit": "99f8ef0c55a3769199ed09b56e4cb409f85ed2c4",
       "source": "cacherecycle.py",
       "destination": "vendor/cacherecycle.py",
@@ -75,7 +75,7 @@
     },
     {
       "repository": "myon-bioinformatics/CaChereCyCle",
-      "ref": "99f8ef0c55a3769199ed09b56e4cb409f85ed2c4",
+      "ref": "main",
       "commit": "99f8ef0c55a3769199ed09b56e4cb409f85ed2c4",
       "source": "LICENSE",
       "destination": "vendor/CCCC-LICENSE",
