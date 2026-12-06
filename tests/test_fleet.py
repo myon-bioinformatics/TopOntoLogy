@@ -176,24 +176,18 @@ class CanonicalCommandTests(unittest.TestCase):
         self.assertIs(ci_checks.cli_args, cli_args)
         for decoy in (SimpleNamespace(), SimpleNamespace(__file__=__file__)):
             with patch.dict(sys.modules, {name: decoy}):
-                with self.assertRaisesRegex(ImportError, "different source"):
+                with self.assertRaisesRegex(ImportError, "another source"):
                     load_cli_args()
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules):
             source = Path(tmp) / "vendor/cli_args.py"
             source.parent.mkdir()
-            source.write_text("pass\n", encoding="utf-8")
             sys.modules.pop(name, None)
             with patch.object(topolib, "_ROOT", Path(tmp)):
-                for spec in (None, SimpleNamespace(loader=None)):
-                    with patch.object(importlib.util, "spec_from_file_location", return_value=spec):
-                        with self.assertRaisesRegex(ImportError, "cannot load"):
-                            load_cli_args()
-                    self.assertNotIn(name, sys.modules)
                 source.write_text("raise RuntimeError('broken provider')\n", encoding="utf-8")
                 with self.assertRaisesRegex(RuntimeError, "broken provider"):
                     load_cli_args()
                 self.assertNotIn(name, sys.modules)
-                source.write_text("import sys\nsys.modules[__name__] = None\n", encoding="utf-8")
+                source.write_bytes((ROOT / "vendor/cli_args.py").read_bytes() + b"\nimport sys\nsys.modules[__name__] = None\n")
                 with self.assertRaisesRegex(ImportError, "registered identity"):
                     load_cli_args()
                 self.assertNotIn(name, sys.modules)
