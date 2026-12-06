@@ -113,6 +113,32 @@ class ParityDependencyTests(unittest.TestCase):
 
 
 
+class ExpectedOutputComparisonTests(unittest.TestCase):
+    def test_compare_captured_bytes_without_intermediate_file(self):
+        import contextlib, io, tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = root / "summary.json"
+            data = b'{"count":1}\n'
+            with patch.object(ci_checks.expected_json, "read_expected_bytes", return_value=data) as read:
+                ci_checks._compare_output(expected, data)
+                read.assert_called_once_with("summary.json", directory=root / "archive")
+                for actual in (b'{"count":2}\n', b'{"count":1}\r\n', b''):
+                    with self.subTest(actual=actual), contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(SystemExit):
+                            ci_checks._compare_output(expected, actual)
+                        self.assertIn("generated/summary.json", output.getvalue())
+                self.assertFalse(expected.exists())
+            diagram = root / "hierarchy.mmd"
+            diagram.write_bytes(b"graph TD\nA-->B\n")
+            ci_checks._compare_output(diagram, b"graph TD\r\nA-->B\r\n")
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                ci_checks._compare_output(diagram, b"graph TD\nA-->C\n")
+            self.assertEqual(list(root.iterdir()), [diagram])
+
+
 class CoverageExecutionTests(unittest.TestCase):
     def test_same_execution_emits_junit_and_measures_only_fresh_data(self):
         import json
