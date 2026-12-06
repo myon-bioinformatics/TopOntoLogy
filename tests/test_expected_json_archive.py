@@ -32,17 +32,37 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         original = ARCHIVE.parent
         self.assertEqual({p.name for p in original.glob("*.json")}, EXPECTED_NAMES)
         self.assertEqual({row["name"] for row in self.manifest["members"]}, EXPECTED_NAMES)
+        cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
+        original_restore = cccc.BinaryCache.restore_verified
+        with patch.object(cccc.BinaryCache, "restore_verified", autospec=True, side_effect=original_restore) as restore, \
+                patch.object(cccc, "archive_read_many", wraps=cccc.archive_read_many) as scan:
+            golden = expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
+        self.assertEqual(restore.call_count, 1)
+        self.assertEqual(scan.call_count, 1)
+        self.assertEqual(set(golden), EXPECTED_NAMES)
         for row in self.manifest["members"]:
             with self.subTest(name=row["name"]):
-                data = read_expected_bytes(row["name"], directory=self.directory)
+                data = golden[row["name"]]
                 self.assertEqual(data, (original / row["name"]).read_bytes())
                 self.assertEqual(len(data), row["bytes"])
                 self.assertEqual(hashlib.sha256(data).hexdigest(), row["sha256"])
                 self.assertEqual(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest(), row["git_blob_sha"])
-                self.assertEqual(read_expected_json(row["name"], directory=self.directory), data.decode("utf-8"))
                 self.assertIsNotNone(json.loads(data))
+        self.assertEqual(read_expected_bytes("summary.json", directory=self.directory), golden["summary.json"])
+        self.assertEqual(read_expected_json("summary.json", directory=self.directory), golden["summary.json"].decode("utf-8"))
         self.assertEqual(sum(row["bytes"] for row in self.manifest["members"]),
                          sum((original / name).stat().st_size for name in EXPECTED_NAMES))
+
+    def test_batch_selection_and_no_stale_result(self):
+        for names, error in (((), ValueError), (("summary.json", "summary.json"), ValueError),
+                             (("unknown.json",), KeyError), ("summary.json", TypeError)):
+            with self.subTest(names=names), self.assertRaises(error):
+                expected_json.read_expected_many(names, directory=self.directory)
+        before = expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
+        self.assertEqual(set(before), EXPECTED_NAMES)
+        self.ccz.write_bytes(self.ccz.read_bytes()[:-1])
+        with self.assertRaises(ValueError):
+            expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
 
     def test_two_storage_files_including_manifest(self):
         self.assertEqual({p.name for p in self.directory.iterdir()}, {"manifest.json", self.ccz.name})
@@ -176,7 +196,7 @@ reader = sys.modules["topontology_expected_json"]
 assert Path(reader.__file__).resolve() == root / "scripts/expected_json.py"
 assert ci_checks.expected_json is reader
 original = root / "tests/expected/summary.json"
-ci_checks._compare_output(original, original.read_bytes())
+ci_checks._compare_output(original, original.read_bytes(), golden=reader.read_expected_many((original.name,)))
 sys.path.insert(0, str(root / "tests"))
 for name in ("test_topontology", "test_anomalies", "test_deps", "test_excluded", "test_impact", "test_series"):
     consumer = importlib.import_module(name)
@@ -210,20 +230,20 @@ assert all(sys.modules[name] is decoy for name, decoy in decoys.items())
         committed = ARCHIVE.parent / "summary.json"
         output = self.directory.parent / "generated.json"
         data = read_expected_bytes(committed.name)
-        with patch.object(ci_checks.expected_json, "read_expected_bytes",
-                          wraps=ci_checks.expected_json.read_expected_bytes) as read:
-            compare_output(committed, data)
-            read.assert_called_once_with(committed.name, directory=committed.parent / "archive")
+        golden = expected_json.read_expected_many(EXPECTED_NAMES)
+        compare_output(committed, data, golden=golden)
+        with self.assertRaises(KeyError):
+            compare_output(committed, data, golden={})
         for actual in (data + b" ", data.replace(b"\n", b"\r\n"), b""):
             self.assertNotEqual(actual, data)
             with self.subTest(actual=actual[:40]), redirect_stdout(io.StringIO()) as diff:
                 with self.assertRaises(SystemExit):
-                    compare_output(committed, actual)
+                    compare_output(committed, actual, golden=golden)
                 self.assertIn("generated/summary.json", diff.getvalue())
         mermaid = self.directory.parent / "hierarchy.mmd"
         mermaid.write_bytes(b"graph TD\n")
-        compare_output(mermaid, b"graph TD\n")
-        compare_output(mermaid, b"graph TD\r\n")
+        compare_output(mermaid, b"graph TD\n", golden=golden)
+        compare_output(mermaid, b"graph TD\r\n", golden=golden)
         with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
-            compare_output(mermaid, b"graph LR\n")
+            compare_output(mermaid, b"graph LR\n", golden=golden)
         self.assertFalse(output.exists())
