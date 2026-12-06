@@ -39,16 +39,41 @@ python -S topontology.py audit.json ../TaxOntOy/otl-relations.json audit
 
 分類ごとに次を返します。
 
-- 辺数、端点に現れるノード数、異なる複数の始点から到達する終点 ID
+- 辺数、端点に現れるノード数、異なる複数の直接の始点から辺を受ける終点 ID (`multiple_sources`)
 - 代表的な閉路（既定は最大 5 件、`--cycle-limit` で変更）。検出は ONTO の `relation_cycles`
 - 次数の要約（入・出・合計の最大と、始点・終点の数）
 - 弱連結成分の個数と大きさ
 - 最長の有向路の長さ。ONTO の `topological_order`（`graphlib.TopologicalSorter`）が閉路を見つけた分類では `depth` は null で、`order_cycle` にその閉路を残します
 - 独立閉路 `independent_cycles`。辺数を E、端点の数を V、弱連結成分の数を C として E − V + C。有向閉路がなくても、無向にしたときに近道があると 1 以上になります。同梱の hierarchy は A→B、B→C、A→C で、有向閉路はなく深さは 2、独立閉路は 1 です
 
-分類表にない辺の数も返します。`schema` の無い表では、類似関係の往復も閉路として数えます。`/1` と `/2` で `direction` が `mutual` または `undirected` の往復は、数える前に畳みます。階層の循環を調べるときは hierarchy 欄を使います。
+分類表にない辺の数も返します。`schema` の無い表では、類似関係の往復も閉路として数えます。`/1`、`/2`、`/3` で `direction` が `mutual` または `undirected` の往復は、数える前に畳みます。階層の循環を調べるときは hierarchy 欄を使います。
 
-分類表の `schema` が `taxontoy-relations/1` または `taxontoy-relations/2` のとき、プロファイルは `audit`、`concepts`、`cases` です。`schema`、`direction`、`excluded` はどちらの版でもプロファイルではありません。`properties` は、値がすべて文字列の関係名からクラス名への対応なら、利用者のプロファイルとして読みます。予約された宣言（`classes` と `relations` だけを持ち、それぞれの値がオブジェクト）はプロファイルではありません。`properties.classes.<分類>.acyclic` がオブジェクトのときだけ、その分類は非循環を宣言します。文字列などオブジェクト以外は利用者のデータで、宣言には数えません。宣言と利用者の対応が同じオブジェクトに混ざっているときは、終了コード 1 でその旨を知らせます。`taxontoy-relations/` の知らない版（`/3` など）は、終了コード 1 で版が未知だと知らせます。`schema` の無い表は、これまでどおり各キーがプロファイルで、`properties` もプロファイル名にできます。`/1` と `/2` の `audit`、`concepts`、`cases` は今までどおり読めます。
+分類表の `schema` が `taxontoy-relations/1`、`taxontoy-relations/2`、または `taxontoy-relations/3` のとき、プロファイルは `audit`、`concepts`、`cases` です。`/3` は任意の `repos` も読めます。`schema`、`direction`、`excluded` はいずれの版でもプロファイルではありません。`properties` は、値がすべて文字列の関係名からクラス名への対応なら、利用者のプロファイルとして読みます。予約された宣言（`classes` と `relations` だけを持ち、それぞれの値がオブジェクト）はプロファイルではありません。`properties.classes.<分類>.acyclic` がオブジェクトのときだけ、その分類は非循環を宣言します。文字列などオブジェクト以外は利用者のデータで、宣言には数えません。宣言と利用者の対応が同じオブジェクトに混ざっているときは、終了コード 1 でその旨を知らせます。`taxontoy-relations/` の知らない版（`/9` など）は、終了コード 1 で版が未知だと知らせます。`schema` の無い表は、これまでどおり各キーがプロファイルで、`properties` もプロファイル名にできます。`/1`、`/2`、`/3` の `audit`、`concepts`、`cases` は既存 API で読めます。
+
+## 分野横断の Taxonomy と Topology
+
+TaxOntOy の意味分類と ONTO の関係別グラフ操作に、TopOntoLogy の既存
+`summarize` / `compare_graphs` を組み合わせる。対象は CI に限らず、
+検証機能、科学データ、文書構造などの概念階層や依存グラフである。
+
+例えば上位概念 A が B と C に分かれ、両方が同じ下位概念 D を持つ
+ダイヤモンド構造は、頂点 4、辺 4、弱連結成分 1、深さ 2 である。
+無向の独立閉路数 E − V + C = 1 でも、有向閉路がなければ
+階層の循環違反ではない。共有下位概念を複製せず、意味のある複数の
+経路と誤った有向循環を区別する。これらの値は模式入力の手計算値であり、
+実測 CI や機能重複の証明ではない。
+
+分類ごとの指標を用い、実行依存の循環を階層の循環として扱わない。
+`multiple_sources` は直接入辺の異なる始点が複数ある節点であり、
+意味上の重複や推移閉包を断定しない。`depth` は辺数による構造の深さで、
+実行時間を使ったクリティカルパスとは異なる。全体の `spof` は
+渡されたグラフの構造指標なので、関係ごとの影響分析では対象の辺を
+明示的に選んで渡す。実行の成功・失敗や資源制約は別の証跡で検証する。
+
+既存テストは正規 TaxOntOy の `otl-relations.json` を読んで、
+共有下位概念、依存循環の分離、関係名の変化による分類別の構造差を
+`summarize` / `compare_graphs` で確認する。独自分類表、実行器、描画器は
+追加しない。表示は ascii_artist / DRAgoWing / RenderMarket に委譲できる。
 
 ## 出力
 

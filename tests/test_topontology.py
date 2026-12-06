@@ -127,6 +127,70 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(similarity["weakly_connected_components"]["count"], 1)
         self.assertEqual(similarity["independent_cycles"], 1)
 
+    def test_taxonomy_topology_uses_canonical_relation_classes(self):
+        """A shared descendant is not a directed hierarchy cycle or execution order."""
+        table_path = onto_path.marker_file("TaxOntOy", anchor=ROOT)
+        table = json.loads(table_path.read_text(encoding="utf-8"))
+        classes = {
+            **topontology._load_classes(table_path, "concepts"),
+            **topontology._load_classes(table_path, "audit"),
+        }
+        directions = topontology._direction_map(table)
+        self.assertEqual(classes["narrower"], "hierarchy")
+        self.assertEqual(classes["dependsOn"], "dependency")
+
+        edges = [
+            {"source": parent, "kind": "narrower", "target": child}
+            for parent, child in (
+                ("verification", "static"), ("verification", "distribution"),
+                ("static", "identity"), ("distribution", "identity"),
+            )
+        ]
+        edges.append({"source": "identity", "kind": "dependsOn", "target": "build"})
+
+        def report(rows):
+            return topontology.summarize({"edges": rows}, classes, directions=directions)
+
+        original = report(edges)
+        hierarchy = original["classes"]["hierarchy"]
+        self.assertEqual(hierarchy["edges"], 4)
+        self.assertEqual(hierarchy["incident_nodes"], 4)
+        self.assertEqual(hierarchy["multiple_sources"], ["identity"])
+        self.assertEqual(hierarchy["weakly_connected_components"], {"count": 1, "sizes": [4]})
+        self.assertEqual(hierarchy["depth"], 2)
+        self.assertEqual(hierarchy["independent_cycles"], 1)
+        self.assertEqual(hierarchy["cycle_basis"]["independent_cycles"], 1)
+        self.assertEqual(hierarchy["sample_cycles"], [])
+        self.assertIsNone(hierarchy["order_cycle"])
+        self.assertEqual(original["classes"]["dependency"]["depth"], 1)
+        self.assertEqual(original["unclassified_edges"], 0)
+
+        dependency_cycle = report([*edges, {
+            "source": "build", "kind": "dependsOn", "target": "identity",
+        }])
+        self.assertEqual(dependency_cycle["classes"]["hierarchy"], hierarchy)
+        self.assertIsNotNone(dependency_cycle["classes"]["dependency"]["order_cycle"])
+
+        # Mutate only the relation name, preserving endpoints and edge count.
+        # The topology of each meaning class must change, not the raw total.
+        mutated = [dict(edge) for edge in edges]
+        mutated[2]["kind"] = "dependsOn"
+        changed = report(mutated)
+        delta = topontology.compare_graphs(original, changed)["classes"]
+        self.assertEqual(delta["hierarchy"]["delta"]["edges"], -1)
+        self.assertEqual(delta["hierarchy"]["delta"]["independent_cycles"], -1)
+        self.assertEqual(delta["dependency"]["delta"]["edges"], 1)
+        self.assertEqual(delta["dependency"]["delta"]["depth"], 1)
+        self.assertEqual(changed["unclassified_edges"], 0)
+
+        hierarchy_cycle = report([*edges, {
+            "source": "identity", "kind": "narrower", "target": "verification",
+        }])
+        self.assertIsNone(hierarchy_cycle["classes"]["hierarchy"]["depth"])
+        self.assertIsNotNone(hierarchy_cycle["classes"]["hierarchy"]["order_cycle"])
+        self.assertEqual(hierarchy_cycle["classes"]["dependency"],
+                         original["classes"]["dependency"])
+
     def test_split_graph_catches_a_component_miscount(self):
         """Two separate edges. E=2, V=4, C=2, so E-V+C=0.
 
