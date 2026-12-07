@@ -75,8 +75,8 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("reusable-actionlint.yml@main", lint)
         self.assertIn("enforce-rfp: true", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
-        for expected in ("needs: [test, actionlint, python-result-parity]",
-                         "if: ${{ !cancelled() && needs.test.result != 'skipped' }}",
+        for expected in ("needs: [follow-main, test, actionlint, python-result-parity]",
+                         "if: ${{ !cancelled() && (needs.test.result != 'skipped' || contains(needs.*.result, 'failure')) }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
                          "commit-sha: ${{ needs.test.outputs.commit-sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
@@ -89,7 +89,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("--with pytest==9.1.1 python -S scripts/ci_checks.py follow-main-check", follow)
         self.assertIn('--junitxml="$RUNNER_TEMP/follow-main-junit.xml"', follow)
         ordinary = fleet.workflow_job(ROOT, "failure-identity")
-        self.assertNotIn("follow-main", ordinary)
+        self.assertNotIn("follow-main-junit", ordinary)  # the producer is a need; its report scope stays separate
         candidate = fleet.workflow_job(ROOT, "follow-main-failure-identity")
         for expected in ("needs: [follow-main]", "if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",

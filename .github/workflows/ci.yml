@@ -125,9 +125,10 @@ jobs:
       enforce-rfp: true
 
   failure-identity:
-    needs: [test, actionlint, python-result-parity]
-    # A failed scheduled sync skips test; the candidate collector below reports it.
-    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
+    needs: [follow-main, test, actionlint, python-result-parity]
+    # A failed scheduled sync skips test; the failure still dispatches (no tested commit), and the
+    # candidate collector below keeps its own follow-main evidence.
+    if: ${{ !cancelled() && (needs.test.result != 'skipped' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read
       actions: read
