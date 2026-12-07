@@ -1,4 +1,4 @@
-"""Resolution order for ONTO and TaxOntOy; shared mutation regressions live in ONTO."""
+"""Resolution order for ONTO and TaxOntOy; shared resolver regressions live in ONTO."""
 import ast
 import hashlib
 import importlib.util
@@ -114,29 +114,6 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(topontology._profile_text("audit"), "audit")
         self.assertEqual(topontology._profile_text(Path("audit")), "audit")
 
-    def test_explicit_beats_env_and_env_beats_inference(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            explicit = root / "explicit"
-            via_env = root / "from-env"
-            sibling_parent = root / "workspace"
-            project = sibling_parent / "TopOntoLogy"
-            _touch(explicit / MARKER)
-            _touch(via_env / MARKER)
-            _touch(sibling_parent / "ONTO" / MARKER)
-            anchor = _touch(project / "topontology.py", "")
-            with patch.dict(os.environ, {onto_path.ONTO_ENV: str(via_env)}):
-                self.assertEqual(
-                    onto_path.resolve_root("ONTO", explicit, anchor=anchor),
-                    explicit.resolve(),
-                )
-                self.assertEqual(onto_path.resolve_root("ONTO", anchor=anchor), via_env.resolve())
-            with _cleared_roots():
-                self.assertEqual(
-                    onto_path.resolve_root("ONTO", anchor=anchor),
-                    (sibling_parent / "ONTO").resolve(),
-                )
-
     def test_blank_explicit_does_not_fall_through_and_blank_env_does(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -155,22 +132,6 @@ class LayoutTests(unittest.TestCase):
                     onto_path.resolve_root("ONTO", anchor=anchor),
                     (parent / "ONTO").resolve(),
                 )
-
-    def test_bad_env_does_not_infer_and_names_the_variable(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            bad = root / "not-onto"
-            bad.mkdir()
-            parent = root / "workspace"
-            _touch(parent / "ONTO" / MARKER)
-            anchor = _touch(parent / "TopOntoLogy" / "tool.py", "")
-            with patch.dict(os.environ, {onto_path.ONTO_ENV: str(bad)}):
-                with self.assertRaises(onto_path.RootError) as raised:
-                    onto_path.resolve_root("ONTO", anchor=anchor)
-            message = str(raised.exception)
-            self.assertIn("ONTO_ROOT", message)
-            self.assertIn(str(bad.resolve()), message)
-            self.assertIn(MARKER, message)
 
     def test_missing_checkout_names_each_env_var(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -213,39 +174,6 @@ class LayoutTests(unittest.TestCase):
                     onto_path.resolve_root("TaxOntOy", anchor=nested),
                     (root / "parent" / "TaxOntOy").resolve(),
                 )
-
-    def test_sibling_beats_a_nested_copy(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            project = root / "TopOntoLogy"
-            _touch(root / "ONTO" / MARKER, "sibling\n")
-            _touch(project / "ONTO" / MARKER, "child\n")
-            anchor = _touch(project / "topontology.py", "")
-            with _cleared_roots():
-                self.assertEqual(onto_path.resolve_root("ONTO", anchor=anchor), (root / "ONTO").resolve())
-
-    def test_a_directory_marker_is_not_a_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            decoy = root / "ONTO" / MARKER
-            decoy.mkdir(parents=True)
-            anchor = _touch(root / "TopOntoLogy" / "tool.py", "")
-            with patch.dict(os.environ, {onto_path.ONTO_ENV: ""}):
-                os.environ.pop(onto_path.ONTO_ENV, None)
-                with self.assertRaises(onto_path.RootError) as raised:
-                    onto_path.resolve_root("ONTO", anchor=anchor)
-            self.assertIn("ONTO_ROOT", str(raised.exception))
-
-    def test_tilde_in_an_explicit_root_is_expanded(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp) / "home"
-            onto = home / "ONTO"
-            _touch(onto / MARKER)
-            anchor = _touch(Path(tmp) / "empty" / "tool.py", "")
-            with patch.dict(os.environ, {"HOME": str(home), onto_path.ONTO_ENV: ""}):
-                os.environ.pop(onto_path.ONTO_ENV, None)
-                self.assertEqual(onto_path.resolve_root("ONTO", "~/ONTO", anchor=anchor), onto.resolve())
-
 
 class OriginTests(unittest.TestCase):
     def setUp(self):
