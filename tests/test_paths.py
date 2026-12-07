@@ -243,7 +243,7 @@ class OriginTests(unittest.TestCase):
 class ArgvTests(unittest.TestCase):
     def test_three_root_flags_are_wired_to_the_local_profile(self):
         self.assertEqual(
-            onto_path.explicit_from_argv(["--onto-root=/onto", "--taxontoy-root", "/tax", "--otl-root=/otl"]),
+            onto_path.explicit_from_argv(["--onto-root=/onto", "--taxontoy-root", "/tax", "--otl-root=/otl", "--", "--otl-root=/ignored"]),
             {"ONTO": "/onto", "TaxOntOy": "/tax", "OnTautoLogy": "/otl"},
         )
         with self.assertRaises(onto_path.RootError) as raised:
