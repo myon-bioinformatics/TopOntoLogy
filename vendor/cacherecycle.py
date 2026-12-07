@@ -706,24 +706,46 @@ class BinaryCache:
     def __getitem__(self, key):
         return self._read(key)
 
-    def restore_verified(self, key, *, sha256, size):
+    def restore_verified(self, key, *, sha256, size, stored_sha256=None,
+                         stored_size=None, max_stored_bytes=None):
         """Return cached bytes only when they match independent expected evidence.
 
         The caller must obtain the expected digest and length from the
         completed checkpoint, not from the cache frame. Missing entries
         raise KeyError; inconsistent or corrupt entries raise IntegrityError.
         No cache entry is repaired, replaced or silently accepted here.
+
+        To bind the stored CCZ as well as the decoded payload, supply all
+        three stored receipt arguments. Verify and decode the same bounded
+        private snapshot; a replacement of the file cannot change that input.
         """
         _expected(sha256, size)
         if sha256 is None or size is None:
             raise ValueError("expected checkpoint size and sha256 are required")
-        return self._read(key, expected_sha256=sha256, expected_size=size)
+        stored = (stored_sha256, stored_size, max_stored_bytes)
+        if any(value is not None for value in stored):
+            if any(value is None for value in stored):
+                raise ValueError("stored receipt requires sha256, size and max_stored_bytes")
+            _expected(stored_sha256, stored_size)
+            _expected(None, max_stored_bytes)
+            if stored_size > max_stored_bytes:
+                raise IntegrityError("stored receipt exceeds max_stored_bytes")
+        return self._read(key, expected_sha256=sha256, expected_size=size,
+                          stored_sha256=stored_sha256, stored_size=stored_size,
+                          max_stored_bytes=max_stored_bytes)
 
-    def _read(self, key, *, expected_sha256=None, expected_size=None):
+    def _read(self, key, *, expected_sha256=None, expected_size=None,
+              stored_sha256=None, stored_size=None, max_stored_bytes=None):
         path = self._path(key)
         if key not in self:
             raise KeyError(key)
-        with path.open("rb") as source:
+        with path.open("rb") as source, (io.BytesIO() if stored_sha256 is not None
+                                        else nullcontext()) as snapshot:
+            if snapshot is not None:
+                verify_stream(source, sha256=stored_sha256, size=stored_size,
+                              max_bytes=max_stored_bytes, destination=snapshot)
+                snapshot.seek(0)
+                source = snapshot
             header = source.read(self._header.size)
             if len(header) != self._header.size:
                 raise IntegrityError("truncated binary cache header")
@@ -900,17 +922,20 @@ def archive_pack(source: Path, out: Path) -> dict:
             "bytes": total, "sha256": digest}
 
 
-def _scan(path: Path, *, selected: str | None = None,
+def _scan(path: Path | bytes, *, selected: str | None = None,
           partial: Path | None = None, max_bytes: int = 1 << 30,
-          captured: dict[str, bytes | None] | None = None) -> list[dict]:
+          captured: dict[str, bytes | None] | None = None,
+          max_total_bytes: int | None = None) -> list[dict]:
     """Read/hash all bodies; stage selected data privately until validation."""
     if type(max_bytes) is not int or max_bytes < 0:
         raise ValueError("max_bytes must be a nonnegative integer")
+    _expected(None, max_total_bytes)
     names: set[str] = set()
     records = []
-    captured_bytes = 0
+    captured_bytes = total_bytes = 0
     try:
-        with tarfile.open(path, mode="r|") as archive:
+        with (io.BytesIO(path) if isinstance(path, bytes) else Path(path).open("rb")) as handle, \
+                tarfile.open(fileobj=handle, mode="r|") as archive:
             for member in archive:
                 if member.isdir() and member.name in (".", "./"):
                     continue  # conventional archive root
@@ -924,6 +949,9 @@ def _scan(path: Path, *, selected: str | None = None,
                     raise IntegrityError(f"non-regular tar member: {name}")
                 if member.size < 0:
                     raise IntegrityError(f"invalid tar member size: {name}")
+                total_bytes += member.size
+                if max_total_bytes is not None and total_bytes > max_total_bytes:
+                    raise IntegrityError("tar member bodies exceed max_total_bytes")
                 if name == selected and member.size > max_bytes:
                     raise IntegrityError(f"member exceeds --max-bytes: {name}")
                 collect = captured is not None and name in captured
@@ -950,13 +978,12 @@ def _scan(path: Path, *, selected: str | None = None,
                 records.append({"name": name, "bytes": count, "sha256": digest.hexdigest()})
             # tarfile can silently ignore missing terminators or appended garbage.
             # Require two zero end blocks and zero-only padding after the last body.
-            with Path(path).open("rb") as handle:
-                handle.seek(archive.offset)
-                if handle.read(1024) != bytes(1024):
-                    raise IntegrityError("missing tar end markers")
-                while padding := handle.read(_CHUNK):
-                    if any(padding):
-                        raise IntegrityError("nonzero data after tar end markers")
+            handle.seek(archive.offset)
+            if handle.read(1024) != bytes(1024):
+                raise IntegrityError("missing tar end markers")
+            while padding := handle.read(_CHUNK):
+                if any(padding):
+                    raise IntegrityError("nonzero data after tar end markers")
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise IntegrityError(f"invalid tar archive: {exc}") from exc
     return records
@@ -967,10 +994,13 @@ def archive_list(archive: Path) -> list[dict]:
     return _scan(Path(archive))
 
 
-def archive_read_many(archive: Path, members: Iterable[str], *, max_bytes: int) -> tuple[list[dict], dict[str, bytes]]:
+def archive_read_many(archive: Path | bytes, members: Iterable[str], *, max_bytes: int,
+                      max_total_bytes: int | None = None) -> tuple[list[dict], dict[str, bytes]]:
     """Hash all regular bodies and return selected bytes after full TAR validation.
 
-    max_bytes bounds the combined selected payload, not total archive I/O.
+    Accept a private TAR path or immutable, already verified TAR bytes.
+    max_bytes bounds the combined selected payload. max_total_bytes optionally
+    bounds all logical file bodies, including unselected members (not TAR I/O).
     Returned records include unselected members for caller-owned receipt checks.
     Use an immutable/private archive and compare trusted digests for identity.
     """
@@ -984,7 +1014,9 @@ def archive_read_many(archive: Path, members: Iterable[str], *, max_bytes: int) 
         captured[name] = None
     if not captured:
         raise ValueError("at least one tar member is required")
-    records = _scan(Path(archive), max_bytes=max_bytes, captured=captured)
+    source = archive if isinstance(archive, bytes) else Path(archive)
+    records = _scan(source, max_bytes=max_bytes, captured=captured,
+                    max_total_bytes=max_total_bytes)
     if any(data is None for data in captured.values()):
         raise IntegrityError("requested tar member not found")
     return records, {name: data for name, data in captured.items() if data is not None}

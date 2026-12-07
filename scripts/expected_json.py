@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json, tempfile
+import json
 from pathlib import Path
 
 from topolib import load_cli_args
@@ -44,23 +44,19 @@ def read_expected_many(requested, *, directory: Path = ARCHIVE) -> dict[str, byt
     archive, file = manifest["archive"], manifest["file"]
     key = archive["sha256"]
     cache = cccc.BinaryCache(directory, max_bytes=MAX_BYTES)
-    # Validate the key via the public cache API before constructing a local path.
-    if key not in cache:
-        raise KeyError(key)
+    # The provider validates the key before opening the cache entry.
     if file["name"] != key + ".ccz":
         raise cccc.IntegrityError("unexpected golden CCZ filename")
     if file["sha256"] is None or file["bytes"] is None:
         raise cccc.IntegrityError("missing golden CCZ integrity receipt")
-    with (directory / file["name"]).open("rb") as source:
-        cccc.verify_stream(source, sha256=file["sha256"], size=file["bytes"], max_bytes=MAX_BYTES)
-    restored = cache.restore_verified(key, sha256=archive["sha256"], size=archive["bytes"])
-    with tempfile.TemporaryDirectory(prefix="topontology-golden-") as temp:
-        tar = Path(temp) / "verified.tar"
-        tar.write_bytes(restored)
-        actual, data = cccc.archive_read_many(tar, requested, max_bytes=MAX_BYTES)
-        if len(actual) != len(expected) or {row["name"]: row for row in actual} != expected:
-            raise cccc.IntegrityError("golden archive members differ from manifest")
-        return data
+    restored = cache.restore_verified(key, sha256=archive["sha256"], size=archive["bytes"],
+                                      stored_sha256=file["sha256"], stored_size=file["bytes"],
+                                      max_stored_bytes=MAX_BYTES)
+    actual, data = cccc.archive_read_many(restored, requested, max_bytes=MAX_BYTES,
+                                          max_total_bytes=MAX_BYTES)
+    if len(actual) != len(expected) or {row["name"]: row for row in actual} != expected:
+        raise cccc.IntegrityError("golden archive members differ from manifest")
+    return data
 
 
 def read_expected_bytes(name: str, *, directory: Path = ARCHIVE) -> bytes:
