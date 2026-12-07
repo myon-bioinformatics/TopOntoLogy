@@ -96,14 +96,15 @@ def _save(store: str | os.PathLike[str], rows: dict[str, dict[str, str]]) -> Non
         os.replace(handle.name, path)
 
 
-def _row(rows: dict[str, dict[str, str]], id: str) -> dict[str, str]:
+def _row(rows: dict[str, dict[str, str]], id: str) -> tuple[dict[str, str], bytes]:
     row = rows.get(_id(id))
     if row is None:
         near = difflib.get_close_matches(id, rows, 1)
         raise KeyError(f"unknown id {id!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-    if hashlib.sha256(base64.b64decode(row["b64"])).hexdigest() != row["sha256"]:
+    raw = base64.b64decode(row["b64"])
+    if hashlib.sha256(raw).hexdigest() != row["sha256"]:
         raise ValueError(f"{id}: sha256 does not match the stored bytes (the store is damaged)")
-    return row
+    return row, raw
 
 
 def _meta(row: dict[str, str]) -> dict[str, object]:
@@ -136,12 +137,12 @@ def put(path: str | os.PathLike[str], id: str, *, mime: str | None = None,
 
 def entry(id: str, *, store: str | os.PathLike[str] = STORE) -> dict[str, str]:
     """🔎 The stored line for ``id`` (with its Base64), checked against its SHA-256. JSON-ready for Node."""
-    return dict(_row(_load(store), id))
+    return dict(_row(_load(store), id)[0])
 
 
 def get(id: str, *, store: str | os.PathLike[str] = STORE) -> bytes:
     """📤 The bytes stored under ``id``, checked against their SHA-256."""
-    return base64.b64decode(entry(id, store=store)["b64"])
+    return _row(_load(store), id)[1]
 
 
 def ls(*, prefix: str = "", mime: str | None = None, store: str | os.PathLike[str] = STORE) -> list[dict[str, object]]:
@@ -154,7 +155,7 @@ def ls(*, prefix: str = "", mime: str | None = None, store: str | os.PathLike[st
 def drop(id: str, *, store: str | os.PathLike[str] = STORE) -> dict[str, object]:
     """🗑 Remove ``id`` from the store; return what was removed (without the Base64)."""
     rows = _load(store)
-    row = _row(rows, id)
+    row, _ = _row(rows, id)
     del rows[id]
     _save(store, rows)
     return _meta(row)
@@ -243,9 +244,20 @@ def resize(png: bytes, size: int, *, opaque: bool = False) -> bytes:
     Shrinking averages each block (alpha-weighted, so edges stay clean); growing repeats pixels (pixel art stays
     crisp). ``opaque`` flattens transparency onto the top-left colour (white if that is see-through — iOS paints it
     black), as home-screen icons need; otherwise transparency is kept."""
-    if not isinstance(size, int) or not 1 <= size <= 4096:
-        raise ValueError(f"size must be 1-4096 px: {size!r}")
-    width, height, rgba = _png_decode(png)
+    return next(_resize_many(png, (size,), opaque=opaque))
+
+
+def _resize_many(png: bytes, sizes: Iterable[int], *, opaque: bool) -> Iterator[bytes]:
+    decoded = None
+    for size in sizes:
+        if not isinstance(size, int) or not 1 <= size <= 4096:
+            raise ValueError(f"size must be 1-4096 px: {size!r}")
+        if decoded is None:
+            decoded = _png_decode(png)
+        yield _resize_pixels(*decoded, size, opaque=opaque)
+
+
+def _resize_pixels(width: int, height: int, rgba: bytes, size: int, *, opaque: bool) -> bytes:
     side = max(width, height)
     ox, oy = (side - width) // 2, (side - height) // 2
     bg = rgba[0:3] if rgba[3] == 255 else b"\xff\xff\xff"
@@ -291,19 +303,19 @@ def _spec(spec: str) -> tuple[str, list[int], bool]:
     return _id(match["id"]), sizes, bool(match["opaque"])
 
 
-def _derive(rows: dict[str, dict[str, str]], spec: str) -> tuple[bytes, str, str]:
-    id, sizes, opaque = _spec(spec)
-    row = _row(rows, id)
-    raw = base64.b64decode(row["b64"])
+def _derive(row: dict[str, str], raw: bytes, sizes: list[int], opaque: bool) -> tuple[bytes, str, str]:
     if not sizes:
         return raw, row["mime"], row["sha256"]
-    pngs = [resize(raw, size, opaque=opaque) for size in sizes]
+    pngs = list(_resize_many(raw, sizes, opaque=opaque))
     return (pngs[0], "image/png", row["sha256"]) if len(pngs) == 1 else (ico(pngs), "image/vnd.microsoft.icon", row["sha256"])
 
 
 def derive(spec: str, *, store: str | os.PathLike[str] = STORE) -> bytes:
     """📐 The bytes for a spec: ``ID`` as stored, ``ID@192`` one PNG, ``ID@180:opaque`` flattened, ``ID@16,32,48`` an .ico."""
-    return _derive(_load(store), spec)[0]
+    rows = _load(store)
+    id, sizes, opaque = _spec(spec)
+    row, raw = _row(rows, id)
+    return _derive(row, raw, sizes, opaque)[0]
 
 
 # --- ⚡ the cache ---------------------------------------------------------------------------------------------------
@@ -374,7 +386,8 @@ def sync(items: Iterable[str], *, store: str | os.PathLike[str] = STORE,
     for item in dict.fromkeys(items):
         name, spec = _item(item)
         id, sizes, opaque = _spec(spec)
-        source = _row(rows, id)["sha256"]
+        row, raw = _row(rows, id)
+        source = row["sha256"]
         if name is None:
             ext = (".png" if len(sizes) == 1 else ".ico") if sizes else _ext(rows[id]["mime"])
             name = id + ("." + "-".join(map(str, sizes)) + ("-opaque" if opaque else "") if sizes else "") + ext
@@ -387,7 +400,7 @@ def sync(items: Iterable[str], *, store: str | os.PathLike[str] = STORE,
             index[name] = old
             report["kept"].append(target.as_posix())
             continue
-        data = _derive(rows, spec)[0]
+        data = _derive(row, raw, sizes, opaque)[0]
         _write_cache(target, data)
         index[name] = {"from": spec, "source": source, "sha256": hashlib.sha256(data).hexdigest()}
         report["written"].append(target.as_posix())
