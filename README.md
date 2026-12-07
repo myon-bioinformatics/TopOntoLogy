@@ -100,14 +100,15 @@ JSON はキー順を固定した一つの文書です。`--format canonical` と
 CCCCで圧縮した `.ccz` と `manifest.json` から期待値を読みます。
 `scripts/expected_json.py` が外側CCZ、復元TAR、全memberのサイズとSHA-256を照合し、
 欠落・破損・未宣言memberがあれば失敗します。原本へのフォールバックはありません。
-再生成検査では12個の期待値を一括取得し、CCZの復元とTARの全member走査を各1回に集約します。
+再生成検査では12個の期待値を一括取得し、CCZの読み込み・復元とTARの全member走査を各1回に集約します。
+外側CCZのSHA-256・容量を照合した私有スナップショットをそのまま復元し、検証済みTARのbytesを直接走査します。一時TARの生成は不要です。
 単一member取得も同じ `archive_read_many` 経路を使います。処理をまたぐ永続メモリキャッシュは
 持たないため、次の呼び出しで破損したarchiveがあれば再検査で拒否します。
 原本と復元結果の全バイト・Git blob IDの一致も回帰テストで検証します。
 `hierarchy.mmd` は従来どおり比較します。
 
 初期コーパスの出自は TopOntoLogy `3f4e4573f5bda9b71d634d4ea5aa8613477cf656`、
-圧縮・検証APIの提供元は CaChereCyCle `4756f5f2d534cdb97736ebb21486f932c7bcf70b` です。
+圧縮・検証APIの提供元は CaChereCyCle `e3b820ce85185a5aaac672e4919daf8a05eb9f61` です。
 提供元のソースとライセンスの固定情報は `vendor.lock.json` に記録しています。
 CCCCはこのテスト／CI経路でのみ使用します。ヘルパーとCIモジュールは既存
 `cli_args.load_vendored` に固有名と実ファイルを渡して読み込み、別リポジトリの

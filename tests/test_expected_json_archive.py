@@ -1,6 +1,6 @@
 """Regression contract for the CCCC-backed expected JSON pilot."""
 
-import hashlib, io, json, shutil, sys, tempfile, unittest
+import hashlib, io, json, shutil, sys, tempfile, unittest, zlib
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import ModuleType
@@ -63,6 +63,64 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         self.ccz.write_bytes(self.ccz.read_bytes()[:-1])
         with self.assertRaises(ValueError):
             expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
+
+    def test_exactly_one_ccz_open_without_temporary_tar(self):
+        cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
+        opens = []
+        original_open = Path.open
+        def observe(path, mode="r", *args, **kwargs):
+            if path == self.ccz and mode == "rb":
+                opens.append(path)
+            return original_open(path, mode, *args, **kwargs)
+        originals = {name: (ARCHIVE.parent / name).read_bytes() for name in EXPECTED_NAMES}
+        with patch.object(Path, "open", observe), \
+                patch.object(tempfile, "TemporaryDirectory", side_effect=AssertionError("temporary TAR")), \
+                patch.object(cccc, "archive_read_many", wraps=cccc.archive_read_many) as scan:
+            self.assertEqual(expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory),
+                             originals)
+        self.assertEqual(opens, [self.ccz])
+        self.assertEqual(scan.call_count, 1)
+        self.assertIsInstance(scan.call_args.args[0], bytes)
+        self.assertEqual(scan.call_args.kwargs["max_total_bytes"], expected_json.MAX_BYTES)
+
+    def test_verified_frame_snapshot_survives_replacement(self):
+        cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
+        archive = self.manifest["archive"]
+        frame = self.ccz.read_bytes()
+        payload = cccc.BinaryCache(self.directory).restore_verified(
+            archive["sha256"], sha256=archive["sha256"], size=archive["bytes"])
+        # Test-only second valid CCZ1 encoding of the exact same TAR.
+        alternate = frame[:76] + zlib.compress(payload, level=1)
+        self.assertNotEqual(frame, alternate)
+        verify, inflate = cccc.verify_stream, cccc.inflate_verified
+        observed = []
+        def swap(source, **kwargs):
+            receipt = verify(source, **kwargs)
+            self.ccz.write_bytes(alternate)
+            return receipt
+        def observe(source, destination, **kwargs):
+            position = source.tell()
+            observed.append(hashlib.sha256(source.read()).hexdigest())
+            source.seek(position)
+            return inflate(source, destination, **kwargs)
+        originals = {name: (ARCHIVE.parent / name).read_bytes() for name in EXPECTED_NAMES}
+        with patch.object(cccc, "verify_stream", side_effect=swap), \
+                patch.object(cccc, "inflate_verified", side_effect=observe):
+            self.assertEqual(expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory),
+                             originals)
+        self.assertEqual(observed, [hashlib.sha256(frame[76:]).hexdigest()])
+        self.assertEqual(self.ccz.read_bytes(), alternate)
+        with self.assertRaises(cccc.IntegrityError):
+            expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
+        self.assertEqual(self.ccz.read_bytes(), alternate)
+
+    def test_outer_receipt_rejected_before_inflation(self):
+        cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
+        self.manifest["file"]["sha256"] = "0" * 64
+        self.write_manifest()
+        with patch.object(cccc, "inflate_verified", side_effect=AssertionError("unverified input")):
+            with self.assertRaisesRegex(cccc.IntegrityError, "sha256 mismatch"):
+                expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory)
 
     def test_two_storage_files_including_manifest(self):
         self.assertEqual({p.name for p in self.directory.iterdir()}, {"manifest.json", self.ccz.name})
