@@ -100,6 +100,9 @@ JSON はキー順を固定した一つの文書です。`--format canonical` と
 CCCCで圧縮した `.ccz` と `manifest.json` から期待値を読みます。
 `scripts/expected_json.py` が外側CCZ、復元TAR、全memberのサイズとSHA-256を照合し、
 欠落・破損・未宣言memberがあれば失敗します。原本へのフォールバックはありません。
+格納先はmanifestと指定CCZの通常ファイル2個だけとし、余剰ファイル・ディレクトリや
+manifestのsymlinkも拒否します。全memberのサイズは非負の整数に限定し、
+読み出していないmemberの小数・真偽値なども拒否します。
 再生成検査では12個の期待値を一括取得し、CCZの読み込み・復元とTARの全member走査を各1回に集約します。
 外側CCZのSHA-256・容量を照合した私有スナップショットをそのまま復元し、検証済みTARのbytesを直接走査します。一時TARの生成は不要です。
 単一member取得も同じ `archive_read_many` 経路を使います。処理をまたぐ永続メモリキャッシュは

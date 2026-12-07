@@ -128,6 +128,19 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         total = self.ccz.stat().st_size + self.path.stat().st_size
         self.assertLess(total, sum(row["bytes"] for row in self.manifest["members"]))
 
+    def test_extra_storage_entries_are_rejected(self):
+        for name, is_directory in (("leftover.ccz", False), ("summary.json", False), ("nested", True)):
+            with self.subTest(name=name):
+                directory = self.directory.parent / ("extra-" + name)
+                shutil.copytree(ARCHIVE, directory)
+                entry = directory / name
+                if is_directory:
+                    entry.mkdir()
+                else:
+                    entry.write_bytes(b"{}\n")
+                with self.assertRaisesRegex(ValueError, "storage files"):
+                    read_expected_bytes("summary.json", directory=directory)
+
     def test_unknown_name_does_not_fall_back(self):
         (self.directory.parent / "unknown.json").write_text("{}", encoding="utf-8")
         for name in ("unknown.json", "../summary.json", "hierarchy.mmd"):
@@ -144,6 +157,20 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         self.path.unlink()  # private copy only
         with self.assertRaises(FileNotFoundError):
             read_expected_bytes("summary.json", directory=self.directory)
+
+    def test_manifest_must_be_a_regular_file(self):
+        for kind in ("symlink", "directory"):
+            with self.subTest(kind=kind):
+                directory = self.directory.parent / ("manifest-" + kind)
+                shutil.copytree(ARCHIVE, directory)
+                manifest = directory / "manifest.json"
+                manifest.unlink()  # private copy only
+                if kind == "symlink":
+                    manifest.symlink_to(ARCHIVE / "manifest.json")
+                else:
+                    manifest.mkdir()
+                with self.assertRaisesRegex(ValueError, "manifest is not a regular file"):
+                    read_expected_bytes("summary.json", directory=directory)
 
     def test_corrupt_ccz(self):
         data = bytearray(self.ccz.read_bytes())
@@ -201,6 +228,18 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "members differ"):
             read_expected_bytes("summary.json", directory=self.directory)
 
+    def test_member_size_types_are_checked_before_selection(self):
+        for name in ("anomalies.json", "summary.json"):
+            row = next(row for row in self.manifest["members"] if row["name"] == name)
+            original_size = row["bytes"]
+            for size in (float(original_size), True, False, -1, str(original_size), None):
+                with self.subTest(name=name, size=size):
+                    row["bytes"] = size
+                    self.write_manifest()
+                    with self.assertRaisesRegex(ValueError, "member sizes"):
+                        read_expected_bytes("summary.json", directory=self.directory)
+            row["bytes"] = original_size
+
     def test_extra_archive_member_with_valid_receipts(self):
         cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
         source = self.directory.parent / "source"
@@ -216,6 +255,7 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         self.manifest["archive"] = {"bytes": len(data), "sha256": key}
         self.manifest["file"] = {"name": entry.name, "bytes": entry.stat().st_size,
                                  "sha256": hashlib.sha256(entry.read_bytes()).hexdigest()}
+        self.ccz.unlink()  # private old entry; exercise the TAR inventory, not an extra storage file
         self.write_manifest()
         with self.assertRaisesRegex(ValueError, "members differ"):
             read_expected_bytes("summary.json", directory=self.directory)

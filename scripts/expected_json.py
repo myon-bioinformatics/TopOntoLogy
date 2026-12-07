@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import json, stat
 from pathlib import Path
 
 from topolib import load_cli_args
@@ -29,7 +29,10 @@ def read_expected_many(requested, *, directory: Path = ARCHIVE) -> dict[str, byt
     if not requested or len(requested) != len(set(requested)):
         raise ValueError("expected a nonempty unique member selection")
     directory = Path(directory)
-    manifest = json.loads((directory / "manifest.json").read_bytes())
+    manifest_path = directory / "manifest.json"
+    if not stat.S_ISREG(manifest_path.lstat().st_mode):
+        raise cccc.IntegrityError("golden manifest is not a regular file")
+    manifest = json.loads(manifest_path.read_bytes())
     if (manifest["schema"], manifest["repository"], manifest["source_directory"], manifest["storage"]) != (
         "cccc-repository-json-candidate/1", "myon-bioinformatics/TopOntoLogy",
         "tests/expected", "single-tar-ccz",
@@ -39,6 +42,9 @@ def read_expected_many(requested, *, directory: Path = ARCHIVE) -> dict[str, byt
     names = [record["name"] for record in members]
     if len(names) != len(EXPECTED_NAMES) or set(names) != EXPECTED_NAMES:
         raise cccc.IntegrityError("unexpected golden member names")
+    # JSON numbers such as 15916.0 compare equal to ints in the inventory below.
+    if any(type(record["bytes"]) is not int or record["bytes"] < 0 for record in members):
+        raise cccc.IntegrityError("golden member sizes must be nonnegative integers")
     expected = {record["name"]: {key: record[key] for key in ("name", "bytes", "sha256")}
                 for record in members}
     archive, file = manifest["archive"], manifest["file"]
@@ -47,6 +53,9 @@ def read_expected_many(requested, *, directory: Path = ARCHIVE) -> dict[str, byt
     # The provider validates the key before opening the cache entry.
     if file["name"] != key + ".ccz":
         raise cccc.IntegrityError("unexpected golden CCZ filename")
+    # Missing required entries retain the existing manifest/cache exceptions.
+    if {path.name for path in directory.iterdir()} - {"manifest.json", file["name"]}:
+        raise cccc.IntegrityError("unexpected golden storage files")
     if file["sha256"] is None or file["bytes"] is None:
         raise cccc.IntegrityError("missing golden CCZ integrity receipt")
     restored = cache.restore_verified(key, sha256=archive["sha256"], size=archive["bytes"],
