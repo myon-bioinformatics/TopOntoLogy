@@ -46,6 +46,11 @@ jobs:
             {"script":"topontology.py","args":["tests/fixtures/graph.json","tests/fixtures/classes.json","demo"]}
 
   test:
+    # 🔁 On schedule, test the commit follow-main produced (ONTO main + refreshed records), not the pre-sync main.
+    needs: [follow-main]
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.outputs.result-commit-sha != '') }}
+    outputs:
+      commit-sha: ${{ steps.checkout.outputs.commit }}
     timeout-minutes: 30
     runs-on: ubuntu-26.04
     strategy:
@@ -57,8 +62,10 @@ jobs:
       TAXONTOY_ROOT: ${{ github.workspace }}/TaxOntOy
       OTL_ROOT: ${{ github.workspace }}/OnTautoLogy
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || github.sha }}
           persist-credentials: false
       # Merged ONTO revision: graph API and internal checkout wiring are verified together.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,14 +126,15 @@ jobs:
 
   failure-identity:
     needs: [test, actionlint, python-result-parity]
-    if: ${{ !cancelled() }}
+    # A failed scheduled sync skips test; the candidate collector below reports it.
+    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
     permissions:
       contents: read
       actions: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
     with:
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
-      commit-sha: ${{ github.sha }}
+      commit-sha: ${{ needs.test.outputs.commit-sha }}
       expected-reports: '["junit-py3.x/junit.xml"]'
       artifact-pattern: "junit-py*"
       output-artifact: failure-identity

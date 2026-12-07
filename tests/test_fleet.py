@@ -75,9 +75,10 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("reusable-actionlint.yml@main", lint)
         self.assertIn("enforce-rfp: true", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
-        for expected in ("needs: [test, actionlint, python-result-parity]", "if: ${{ !cancelled() }}",
+        for expected in ("needs: [test, actionlint, python-result-parity]",
+                         "if: ${{ !cancelled() && needs.test.result != 'skipped' }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
-                         "commit-sha: ${{ github.sha }}", "junit-py3.x/junit.xml",
+                         "commit-sha: ${{ needs.test.outputs.commit-sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):
             self.assertIn(expected, collector)
         self.assertNotIn(": write", collector)
