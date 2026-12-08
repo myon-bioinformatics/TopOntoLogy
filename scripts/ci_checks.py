@@ -31,7 +31,7 @@ def _compare_output(committed: Path, actual: bytes, *, golden: dict[str, bytes])
 
 
 def cmd_inference(root: Path) -> int:
-    """Verify sibling checkout inference with env vars cleared, then run unittest."""
+    """Verify sibling checkout inference through the isolated stdlib CLI."""
     clean_env = os.environ.copy()
     for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
         clean_env.pop(key, None)
@@ -46,7 +46,6 @@ def cmd_inference(root: Path) -> int:
     assert report["provenance"]["profile"] == "concepts"
     assert report["classes"]["hierarchy"]["independent_cycles"] == 1
     assert report["unclassified_edges"] == 1
-    cli_args.run_command(cli_args.Command([sys.executable, "-S", "-m", "unittest", "discover", "-s", "tests", "-q"]), cwd=root, env=clean_env, capture=False, check=True)
     return 0
 
 

@@ -98,7 +98,7 @@ jobs:
           version: latest
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
       # One measured pytest execution emits native JUnit and enforces full coverage.
-      # The subsequent -S inference/unittest lane still checks runtime isolation.
+      # The subsequent -S inference CLI checks runtime isolation without replaying the suite.
       - name: Run tests with native JUnit and coverage
         run: uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml
       - name: Inference finds the checkouts with no env vars

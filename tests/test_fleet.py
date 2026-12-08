@@ -59,6 +59,9 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertNotIn("-m unittest discover", job)
         self.assertNotIn("steps.stdlib.outcome", job)
         self.assertIn("python -S scripts/ci_checks.py inference", job)
+        inference = (ROOT / "scripts/ci_checks.py").read_text(encoding="utf-8").split("def cmd_inference(", 1)[1].split("\ndef ", 1)[0]
+        self.assertNotIn('"-m", "unittest"', inference)
+        self.assertEqual(inference.count('sys.executable, "-S"'), 1)
         self.assertIn("python -S scripts/ci_checks.py regenerate", job)
         self.assertNotIn("continue-on-error: true", job)
         upload = job.split("name: Preserve raw JUnit (including failed tests)", 1)[1]
