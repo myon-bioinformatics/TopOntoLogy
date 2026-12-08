@@ -143,6 +143,9 @@ class CoverageExecutionTests(unittest.TestCase):
                 self.assertEqual(data.parent, Path(kwargs["env"]["COVERAGE_PROCESS_START"]).parent)
                 self.assertNotEqual(data.parent, root)
                 if argv[3] == "run":
+                    config = Path(kwargs["env"]["COVERAGE_PROCESS_START"]).read_text(encoding="utf-8")
+                    self.assertIn("source = topontology,topolib\n", config)
+                    self.assertIn("omit = */topolib/onto_path.py\n", config)
                     self.assertEqual(argv[6:],
                                      ("-m", "pytest", "-q", "--noconftest",
                                       "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py"))

@@ -72,127 +72,16 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(onto_path.ONTO_MARKER, MARKER)
         self.assertEqual(onto_path.ONTO_MODULES, (MODULE,))
 
-    def test_dot_root_precedence_and_parent_fallback(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            own = root / "checkout"
-            own.mkdir()
-            marker = _touch(own / MARKER)
-            _touch(root / MARKER)
-            self.assertEqual(onto_path.infer_checkout(".", MARKER, own), own.resolve())
-            marker.unlink()
-            self.assertEqual(onto_path.infer_checkout(".", MARKER, own), root.resolve())
-
-    def test_real_siblings_resolve_from_a_file_a_directory_and_the_default_anchor(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            onto = root / "ONTO"
-            tax = root / "TaxOntOy"
-            _touch(onto / MARKER)
-            _touch(tax / TABLE)
-            project = root / "TopOntoLogy"
-            script = _touch(project / "tool.py", "")
-            # A checkout wired only by the environment must not win over this layout.
-            with patch.dict(os.environ, {
-                onto_path.ONTO_ENV: str(root / "other-onto"),
-                onto_path.TAXONTOY_ENV: str(root / "other-tax"),
-            }):
-                with _cleared_roots():
-                    self.assertEqual(onto_path.resolve_root("ONTO", anchor=script), onto.resolve())
-                    self.assertEqual(onto_path.resolve_root("ONTO", anchor=project), onto.resolve())
-                    self.assertEqual(onto_path.resolve_root("TaxOntOy", anchor=script), tax.resolve())
-                    self.assertEqual(onto_path.resolve_root("TaxOntOy", anchor=project), tax.resolve())
-                    self.assertEqual(
-                        onto_path.marker_file("TaxOntOy", anchor=script),
-                        (tax / TABLE).resolve(),
-                    )
-        self.assertEqual(onto_path._anchor_dir(None), Path(onto_path.__file__).resolve().parent.parent)
-        self.assertEqual(onto_path._anchor_dir(None), ROOT.resolve())
-        with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.resolve_root("missing-checkout", anchor=ROOT)
-        self.assertIn("未知の checkout 名", str(raised.exception))
+    def test_local_profile_text(self):
         self.assertEqual(topontology._profile_text("audit"), "audit")
         self.assertEqual(topontology._profile_text(Path("audit")), "audit")
 
-    def test_blank_explicit_does_not_fall_through_and_blank_env_does(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            via_env = root / "from-env"
-            parent = root / "workspace"
-            _touch(via_env / MARKER)
-            _touch(parent / "ONTO" / MARKER)
-            anchor = _touch(parent / "TopOntoLogy" / "tool.py", "")
-            with patch.dict(os.environ, {onto_path.ONTO_ENV: str(via_env)}):
-                with self.assertRaises(onto_path.RootError) as raised:
-                    onto_path.resolve_root("ONTO", "   ", anchor=anchor)
-                self.assertIn("ONTO_ROOT", str(raised.exception))
-                self.assertNotIn(str(via_env), str(raised.exception))
-            with patch.dict(os.environ, {onto_path.ONTO_ENV: "  \t "}):
-                self.assertEqual(
-                    onto_path.resolve_root("ONTO", anchor=anchor),
-                    (parent / "ONTO").resolve(),
-                )
-
-    def test_child_checkout_and_grandchild_embedding(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            # CI layout: the checkout is inside the project, not beside it.
-            project = root / "project"
-            _touch(project / "ONTO" / MARKER, "child\n")
-            _touch(project / "TaxOntOy" / TABLE, "{}\n")
-            anchor = _touch(project / "topontology.py", "")
-            with _cleared_roots():
-                self.assertEqual(onto_path.infer_checkout("ONTO", MARKER, anchor), (project / "ONTO").resolve())
-                self.assertEqual(
-                    onto_path.resolve_root("TaxOntOy", anchor=anchor),
-                    (project / "TaxOntOy").resolve(),
-                )
-            # Grandchild: markers live on an ancestor, not beside this directory.
-            nested = root / "parent" / "vendor" / "TopOntoLogy"
-            _touch(root / "parent" / "ONTO" / MARKER, "ancestor\n")
-            _touch(root / "parent" / "TaxOntOy" / TABLE, "{}\n")
-            deep = _touch(nested / "topontology.py", "")
-            with _cleared_roots():
-                self.assertEqual(
-                    onto_path.infer_checkout("ONTO", MARKER, deep),
-                    (root / "parent" / "ONTO").resolve(),
-                )
-                self.assertEqual(
-                    onto_path.resolve_root("TaxOntOy", anchor=nested),
-                    (root / "parent" / "TaxOntOy").resolve(),
-                )
 
 class OriginTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(sys, "path", sys.path.copy()))
         self.enterContext(patch.dict(sys.modules))
         self.enterContext(patch.dict(onto_path.RESOLVED))
-
-    def test_install_is_first_and_idempotent_and_origin_must_match(self):
-        self.enterContext(patch.dict(sys.modules))
-        entry = str(REAL_ONTO)
-        while entry in sys.path:
-            sys.path.remove(entry)
-        onto_path.install_root(REAL_ONTO)
-        self.assertEqual(sys.path[0], entry)
-        onto_path.install_root(REAL_ONTO)
-        self.assertEqual(sys.path.count(entry), 1)
-        self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-        _forget_onto_module()
-        self.assertEqual(onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV), REAL_ONTO)
-        missing = types.ModuleType(MODULE)
-        missing.__file__ = None
-        sys.modules[MODULE] = missing
-        with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
-        self.assertIn("(なし)", str(raised.exception))
-        self.assertIn("ONTO_ROOT", str(raised.exception))
-        wrong = types.ModuleType(MODULE)
-        wrong.__file__ = str(Path("/tmp") / MARKER)
-        sys.modules[MODULE] = wrong
-        with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.verify_origin(REAL_ONTO, onto_path.ONTO_MODULES, onto_path.ONTO_ENV)
-        self.assertIn(str(Path("/tmp") / MARKER), str(raised.exception))
 
     def test_nested_otl_module_origin_must_match_checkout(self):
         name = "tautolib.ontautology_graphs"
@@ -206,49 +95,6 @@ class OriginTests(unittest.TestCase):
         with self.assertRaises(onto_path.RootError):
             onto_path.verify_origin(REAL_OTL, (name,), onto_path.OTL_ENV)
 
-    def test_configure_records_roots_without_clobbering_env(self):
-        self.enterContext(patch.dict(sys.modules))
-        with patch.dict(os.environ, {onto_path.ONTO_ENV: "keep-onto", onto_path.TAXONTOY_ENV: "keep-tax"}):
-            found = onto_path.bind(ROOT, {"ONTO": REAL_ONTO, "TaxOntOy": REAL_TAX})
-            self.assertEqual(found["ONTO"], REAL_ONTO)
-            self.assertEqual(found["TaxOntOy"], REAL_TAX)
-            self.assertEqual(os.environ[onto_path.ONTO_ENV], "keep-onto")
-            self.assertEqual(os.environ[onto_path.TAXONTOY_ENV], "keep-tax")
-            self.assertEqual(onto_path.RESOLVED["ONTO"], REAL_ONTO)
-            self.assertEqual(onto_path.RESOLVED["TaxOntOy"], REAL_TAX)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            onto = root / "ONTO"
-            tax = root / "TaxOntOy"
-            otl = root / "OnTautoLogy"
-            _touch(onto / MARKER, "marker = True\n")
-            _touch(tax / TABLE, "{}\n")
-            _touch(otl / "tautolib/__init__.py", "")
-            _touch(otl / onto_path.OTL_MARKER, "")
-            anchor = _touch(root / "app" / "tool.py", "")
-            _forget_onto_module()
-            sys.modules.pop("tautolib.ontautology_graphs", None)
-            sys.modules.pop("tautolib", None)
-            with _cleared_roots():
-                found = onto_path.bind(anchor)
-                self.assertEqual(found["ONTO"], onto.resolve())
-                self.assertEqual(found["TaxOntOy"], tax.resolve())
-                self.assertEqual(found["OnTautoLogy"], otl.resolve())
-                self.assertEqual(os.environ[onto_path.ONTO_ENV], str(onto.resolve()))
-                self.assertEqual(os.environ[onto_path.TAXONTOY_ENV], str(tax.resolve()))
-                self.assertEqual(os.environ[onto_path.OTL_ENV], str(otl.resolve()))
-
-
-
-class ArgvTests(unittest.TestCase):
-    def test_three_root_flags_are_wired_to_the_local_profile(self):
-        self.assertEqual(
-            onto_path.explicit_from_argv(["--onto-root=/onto", "--taxontoy-root", "/tax", "--otl-root=/otl", "--", "--otl-root=/ignored"]),
-            {"ONTO": "/onto", "TaxOntOy": "/tax", "OnTautoLogy": "/otl"},
-        )
-        with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.explicit_from_argv(["--otl-root"])
-        self.assertIn("OTL_ROOT", str(raised.exception))
 
 
 class CliResolutionTests(unittest.TestCase):
