@@ -13,7 +13,7 @@ ci_checks = cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_c
 class VendorLock(unittest.TestCase):
     def test_fleet_check_is_the_accepted_parent_commit(self):
         fleet.check_lock(ROOT, sources={
-            "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
+            "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
             "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
             "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
             "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cacherecycle.py"),
