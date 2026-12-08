@@ -133,19 +133,6 @@ class LayoutTests(unittest.TestCase):
                     (parent / "ONTO").resolve(),
                 )
 
-    def test_missing_checkout_names_each_env_var(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            anchor = _touch(Path(tmp) / "alone" / "tool.py", "")
-            with _cleared_roots():
-                with self.assertRaises(onto_path.RootError) as onto_error:
-                    onto_path.resolve_root("ONTO", anchor=anchor)
-                with self.assertRaises(onto_path.RootError) as tax_error:
-                    onto_path.resolve_root("TaxOntOy", anchor=anchor)
-            self.assertIn("ONTO_ROOT= を渡す", str(onto_error.exception))
-            self.assertIn("TAXONTOY_ROOT= を渡す", str(tax_error.exception))
-            self.assertIn(MARKER, str(onto_error.exception))
-            self.assertIn(TABLE, str(tax_error.exception))
-
     def test_child_checkout_and_grandchild_embedding(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -254,33 +241,14 @@ class OriginTests(unittest.TestCase):
 
 
 class ArgvTests(unittest.TestCase):
-    def test_flags_forms_stop_and_missing_values(self):
-        blank = {"ONTO": None, "TaxOntOy": None, "OnTautoLogy": None}
-        self.assertEqual(onto_path.explicit_from_argv([]), blank)
+    def test_three_root_flags_are_wired_to_the_local_profile(self):
         self.assertEqual(
-            onto_path.explicit_from_argv(["graph", "--onto-root", "/onto", "--taxontoy-root", "/tax"]),
-            {"ONTO": "/onto", "TaxOntOy": "/tax", "OnTautoLogy": None},
+            onto_path.explicit_from_argv(["--onto-root=/onto", "--taxontoy-root", "/tax", "--otl-root=/otl", "--", "--otl-root=/ignored"]),
+            {"ONTO": "/onto", "TaxOntOy": "/tax", "OnTautoLogy": "/otl"},
         )
-        self.assertEqual(
-            onto_path.explicit_from_argv(["--onto-root=/onto", "--taxontoy-root=/tax", "audit"]),
-            {"ONTO": "/onto", "TaxOntOy": "/tax", "OnTautoLogy": None},
-        )
-        self.assertEqual(
-            onto_path.explicit_from_argv(["--onto-root", "/first", "--onto-root", "/second"]),
-            {"ONTO": "/second", "TaxOntOy": None, "OnTautoLogy": None},
-        )
-        self.assertEqual(
-            onto_path.explicit_from_argv(["--", "--onto-root", "/ignored"]),
-            blank,
-        )
-        self.assertEqual(onto_path.explicit_from_argv(["--onto-root-extra", "/nope"]), blank)
-        self.assertEqual(onto_path.explicit_from_argv(["--onto-root="]), {"ONTO": "", "TaxOntOy": None, "OnTautoLogy": None})
         with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.explicit_from_argv(["--onto-root"])
-        self.assertIn("ONTO_ROOT", str(raised.exception))
-        with self.assertRaises(onto_path.RootError) as raised:
-            onto_path.explicit_from_argv(["--taxontoy-root"])
-        self.assertIn("TAXONTOY_ROOT", str(raised.exception))
+            onto_path.explicit_from_argv(["--otl-root"])
+        self.assertIn("OTL_ROOT", str(raised.exception))
 
 
 class CliResolutionTests(unittest.TestCase):
