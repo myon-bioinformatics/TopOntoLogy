@@ -52,7 +52,7 @@ class OntoRelocationTests(unittest.TestCase):
                 result = cli_args.run_command_bytes(cli_args.Command([
                     sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8",
                     str(placements["topontology.py"]), "tests/fixtures/graph.json",
-                    "tests/fixtures/classes.json", "demo", "--format", "canonical",
+                    "demo", "--classification", "tests/fixtures/classes.json", "--format", "canonical",
                     "--onto-root", str(placements["ONTO/ontolib/__init__.py"].parents[1].relative_to(workspace)),
                     "--otl-root", str(placements["OnTautoLogy/tautolib/__init__.py"].parents[1].relative_to(workspace))]), cwd=workspace,
                     env=env, timeout=30, max_output_bytes=1_000_000)

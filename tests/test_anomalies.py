@@ -243,7 +243,7 @@ class BoundaryTests(unittest.TestCase):
 class AnomalyCliTests(unittest.TestCase):
     def test_star_anomalies_match_committed_output(self):
         code, out, err = run_cli(
-            "tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo",
+            "tests/fixtures/sigma-star.json", "demo", "--classification", "tests/fixtures/sigma-classes.json",
             "--anomalies", "--format", "canonical")
         self.assertEqual(code, 0, err)
         expected = read_expected_json("anomalies.json")
@@ -259,7 +259,7 @@ class AnomalyCliTests(unittest.TestCase):
             "fewer than 3 data points",
         )
         code, text, err = run_cli(
-            "tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo",
+            "tests/fixtures/sigma-star.json", "demo", "--classification", "tests/fixtures/sigma-classes.json",
             "--anomalies", "--format", "text")
         self.assertEqual(code, 0, err)
         self.assertIn("beyond 3σ: C=10", text)
@@ -269,7 +269,7 @@ class AnomalyCliTests(unittest.TestCase):
     def test_anomalies_ignore_unclassified_relations(self):
         # tests/fixtures/graph.json has a hasName edge that is not in classes.json.
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--anomalies", "--format", "json")
         self.assertEqual(code, 0, err)
         body = json.loads(out)
@@ -286,14 +286,14 @@ class AnomalyCliTests(unittest.TestCase):
             ]
             classified.write_text(json.dumps(graph), encoding="utf-8")
             code, only, err = run_cli(
-                str(classified), "tests/fixtures/classes.json", "demo",
+                str(classified), "demo", "--classification", "tests/fixtures/classes.json",
                 "--anomalies", "--format", "json")
             self.assertEqual(code, 0, err)
             only_body = json.loads(only)
             self.assertEqual(only_body["unclassified_edges"], 0)
             self.assertEqual(body["anomalies"], only_body["anomalies"])
         code, text, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--anomalies", "--format", "text")
         self.assertEqual(code, 0, err)
         self.assertIn("unclassified_edges: 1", text)
@@ -304,7 +304,7 @@ class AnomalyCliTests(unittest.TestCase):
 
     def test_merge_output_names_both_inputs(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--merge", "hierarchy", "--merge", "similarity", "--into", "linked",
             "--format", "canonical")
         self.assertEqual(code, 0, err)
@@ -317,7 +317,7 @@ class AnomalyCliTests(unittest.TestCase):
         self.assertEqual(body["classes"]["linked"]["delta"]["edges"], 5)
         self.assertEqual(body["classes"]["linked"]["right"]["independent_cycles"], 3)
         code, text, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--merge", "similarity", "--merge", "hierarchy", "--into", "linked",
             "--format", "text")
         self.assertEqual(code, 0, err)
@@ -344,7 +344,7 @@ class AnomalyCliTests(unittest.TestCase):
                 "demo": {"narrower": "hierarchy", "broader": "up"}
             }), encoding="utf-8")
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "hierarchy",
+                str(graph), "demo", "--classification", str(table), "--split", "hierarchy",
                 "--assign", "broader=up", "--format", "json")
             self.assertEqual(code, 0, err)
             body = json.loads(out)
@@ -352,73 +352,73 @@ class AnomalyCliTests(unittest.TestCase):
             self.assertEqual(body["classes"]["hierarchy"]["delta"]["edges"], -1)
             self.assertEqual(body["classes"]["up"]["delta"]["edges"], 1)
             code, by_file, err = run_cli(
-                str(graph), str(table), "demo", "--boundary", str(other), "--format", "json")
+                str(graph), "demo", "--classification", str(table), "--boundary", str(other), "--format", "json")
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(by_file)["classes"], body["classes"])
             self.assertEqual(json.loads(by_file)["provenance"]["right"]["classification"]["path"], other.as_posix())
 
-            code, out, err = run_cli(str(graph), str(table), "demo", "--boundary", env={
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(table), "--boundary", env={
                 "TOPONTOLOGY_BOUNDARY": f"  {other}  ",
             })
             self.assertEqual(code, 2)
             self.assertNotIn("Traceback", err)
 
-            code, out, err = run_cli(str(graph), str(table), "demo", "--assign", "broader")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(table), "--assign", "broader")
             self.assertEqual(code, 1)
             self.assertIn("--assign requires --split", err)
-            code, out, err = run_cli(str(graph), str(table), "demo", "--into", "linked")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(table), "--into", "linked")
             self.assertEqual(code, 1)
             self.assertIn("--into requires --merge", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--merge", "hierarchy", "--merge", "side")
+                str(graph), "demo", "--classification", str(table), "--merge", "hierarchy", "--merge", "side")
             self.assertEqual(code, 1)
             self.assertIn("--merge requires --into", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--merge", "hierarchy", "--into", "linked")
+                str(graph), "demo", "--classification", str(table), "--merge", "hierarchy", "--into", "linked")
             self.assertEqual(code, 1)
             self.assertIn("two distinct classes", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--merge", "hierarchy", "--merge", "hierarchy",
+                str(graph), "demo", "--classification", str(table), "--merge", "hierarchy", "--merge", "hierarchy",
                 "--into", "linked")
             self.assertEqual(code, 1)
             self.assertIn("two distinct classes", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "hierarchy", "--assign", "broader")
+                str(graph), "demo", "--classification", str(table), "--split", "hierarchy", "--assign", "broader")
             self.assertEqual(code, 1)
             self.assertIn("RELATION=CLASS", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "hierarchy", "--assign", "=up")
+                str(graph), "demo", "--classification", str(table), "--split", "hierarchy", "--assign", "=up")
             self.assertEqual(code, 1)
             self.assertIn("RELATION=CLASS", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "missing", "--assign", "broader=up")
+                str(graph), "demo", "--classification", str(table), "--split", "missing", "--assign", "broader=up")
             self.assertEqual(code, 1)
             self.assertIn("unknown class", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "hierarchy", "--assign", "narrower=hierarchy")
+                str(graph), "demo", "--classification", str(table), "--split", "hierarchy", "--assign", "narrower=hierarchy")
             self.assertEqual(code, 1)
             self.assertIn("different class", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--split", "hierarchy", "--assign", "similarTo=up")
+                str(graph), "demo", "--classification", str(table), "--split", "hierarchy", "--assign", "similarTo=up")
             self.assertEqual(code, 1)
             self.assertIn("unknown relation", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo",
+                str(graph), "demo", "--classification", str(table),
                 "--merge", "hierarchy", "--merge", "side", "--split", "hierarchy", "--into", "linked")
             self.assertEqual(code, 1)
             self.assertIn("either --merge or --split", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--anomalies",
+                str(graph), "demo", "--classification", str(table), "--anomalies",
                 "--merge", "hierarchy", "--merge", "side", "--into", "linked")
             self.assertEqual(code, 1)
             self.assertIn("--anomalies reads one classification", err)
             code, out, err = run_cli(
-                str(graph), str(table), "demo", "--format", "mermaid", "--class", "hierarchy",
+                str(graph), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy",
                 "--boundary", str(other))
             self.assertEqual(code, 1)
             self.assertIn("mermaid", err)
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--merge", "hierarchy", "--merge", "similarity",
                 "--compare", "tests/fixtures/graph-extended.json", "--into", "linked")
             self.assertEqual(code, 1)

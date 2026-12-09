@@ -23,17 +23,17 @@ ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です�
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
 3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.json`、`tautolib/ontautology_graphs.py`）のある checkout を探します
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を位置引数か `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
 
 ```sh
 python -S topontology.py audit.json audit
 python -S topontology.py audit.json audit --format text
 python -S topontology.py before.json concepts --compare after.json
 python -S topontology.py audit.json concepts --format mermaid --class hierarchy
-python -S topontology.py audit.json ../TaxOntOy/otl-relations.json audit
+python -S topontology.py audit.json audit --classification ../TaxOntOy/otl-relations.json
 ```
 
-位置引数が 3 つのときは `グラフ 分類表 プロファイル` です。2 つのときは `グラフ プロファイル` で、分類表は既定です。別の表は `--classification` でも渡せます。
+位置引数は `グラフ プロファイル` です。分類表は既定の表を使い、別の表は `--classification` で明示します。
 
 導入した環境ではコマンド名は `topontology` です。読み取り専用で、ネットワークへは出ません。書き出すのは標準出力か、`-o` で指定したファイルだけです。
 

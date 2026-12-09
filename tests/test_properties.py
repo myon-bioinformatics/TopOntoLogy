@@ -366,7 +366,7 @@ class PropertiesCliTests(unittest.TestCase):
                     "similarTo": {"disjoint_with": [{"relation": "narrower"}]},
                 },
             ))
-            code, out, err = run_cli("properties", str(graph), str(table), "concepts", "--format", "text")
+            code, out, err = run_cli("properties", str(graph), "concepts", "--classification", str(table), "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("property class hierarchy acyclic: fails", out)
             self.assertIn("nodes: A → B → A", out)
@@ -376,48 +376,48 @@ class PropertiesCliTests(unittest.TestCase):
             self.assertIn("property relation blocks inverse_of dependsOn: fails", out)
             self.assertIn("property relation similarTo disjoint_with narrower: fails", out)
             self.assertIn("nodes: A", out)
-            code, out, err = run_cli("properties", str(graph), str(table), "concepts", "--json")
+            code, out, err = run_cli("properties", str(graph), "concepts", "--classification", str(table), "--json")
             self.assertEqual(code, 0, err)
             body = json.loads(out)
             self.assertEqual(body["tool"]["version"], topontology.__version__)
             self.assertFalse(body["properties"][0]["holds"])
-            code, canonical, err = run_cli("properties", str(graph), str(table), "concepts", "--format", "json")
+            code, canonical, err = run_cli("properties", str(graph), "concepts", "--classification", str(table), "--format", "json")
             self.assertEqual(canonical, out)
             code, out, err = run_cli(
-                "properties", str(graph), str(table), "concepts",
+                "properties", str(graph), "concepts", "--classification", str(table),
                 "--format", "mermaid", "--class", "hierarchy", "--property", "acyclic")
             self.assertEqual(code, 0, err)
             self.assertIn("flowchart TD", out)
             self.assertIn("narrower", out)
             code, out, err = run_cli(
-                "properties", str(graph), str(table), "concepts",
+                "properties", str(graph), "concepts", "--classification", str(table),
                 "--format", "mermaid", "--class", "hierarchy", "--property", "transitive")
             self.assertEqual(code, 1)
             self.assertIn("unknown property", err)
             self.assertNotIn("Traceback", err)
             dag = _write(Path(tmp), "dag.json", {"edges": [_edge("A", "B", "narrower")]})
             code, out, err = run_cli(
-                "properties", str(dag), str(table), "concepts",
+                "properties", str(dag), "concepts", "--classification", str(table),
                 "--format", "mermaid", "--relation", "narrower", "--property", "transitive")
             self.assertEqual(code, 1)
             self.assertEqual(err, "property holds; no witness\n")
             code, out, err = run_cli(
-                "properties", str(graph), str(table), "concepts", "--format", "mermaid")
+                "properties", str(graph), "concepts", "--classification", str(table), "--format", "mermaid")
             self.assertEqual(code, 1)
             self.assertIn("--property", err)
             self.assertNotIn("Traceback", err)
             code, out, err = run_cli(
-                "properties", str(graph), str(table), "concepts",
+                "properties", str(graph), "concepts", "--classification", str(table),
                 "--format", "mermaid", "--property", "acyclic")
             self.assertEqual(code, 1)
             self.assertIn("--class", err)
             code, out, err = run_cli(
-                "properties", str(graph), str(table), "concepts",
+                "properties", str(graph), "concepts", "--classification", str(table),
                 "--format", "mermaid", "--class", "hierarchy", "--relation", "narrower", "--property", "acyclic")
             self.assertEqual(code, 1)
             self.assertIn("--class", err)
             plain = _write(Path(tmp), "plain.json", {"demo": {"narrower": "hierarchy"}})
-            code, out, err = run_cli("properties", str(graph), str(plain), "demo", "--format", "text")
+            code, out, err = run_cli("properties", str(graph), "demo", "--classification", str(plain), "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("properties: (none)", out)
             self.assertNotIn("regressed:", out)
@@ -439,20 +439,20 @@ class PropertiesCliTests(unittest.TestCase):
                 _edge("B", "A", "similarTo"),
             ]})
             code, out, err = run_cli(
-                "properties", str(after), str(table), "concepts",
+                "properties", str(after), "concepts", "--classification", str(table),
                 "--baseline", str(before), "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("baseline:", out)
             self.assertIn("regressed: class hierarchy acyclic", out)
             self.assertIn("recovered: class similarity symmetric", out)
             code, out, err = run_cli(
-                "properties", str(before), str(table), "concepts",
+                "properties", str(before), "concepts", "--classification", str(table),
                 "--baseline", str(before), "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("regressed: (none)", out)
             self.assertIn("recovered: (none)", out)
             code, out, err = run_cli(
-                "properties", str(after), str(table), "concepts",
+                "properties", str(after), "concepts", "--classification", str(table),
                 "--baseline", str(before), "--fail-on-regression", "--json")
             self.assertEqual(code, 1, err)
             self.assertEqual(err, "")
@@ -464,7 +464,7 @@ class PropertiesCliTests(unittest.TestCase):
                 _edge("B", "A", "similarTo"),
             ]})
             code, out, err = run_cli(
-                "properties", str(quiet), str(table), "concepts",
+                "properties", str(quiet), "concepts", "--classification", str(table),
                 "--baseline-report", str(report), "--fail-on-regression")
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out)["regression"]["regressed"], [])
@@ -477,24 +477,24 @@ class PropertiesCliTests(unittest.TestCase):
                 "witness": None,
             }]})
             code, out, err = run_cli(
-                "properties", str(after), str(table), "concepts",
+                "properties", str(after), "concepts", "--classification", str(table),
                 "--baseline-report", str(held), "--fail-on-regression", "--json")
             self.assertEqual(code, 1, err)
             self.assertEqual(err, "")
             self.assertEqual(json.loads(out)["regression"]["regressed"][0]["name"], "hierarchy")
             code, out, err = run_cli(
-                "properties", str(after), str(table), "concepts", "--fail-on-regression")
+                "properties", str(after), "concepts", "--classification", str(table), "--fail-on-regression")
             self.assertEqual(code, 1)
             self.assertIn("--fail-on-regression", err)
             self.assertNotIn("Traceback", err)
             code, out, err = run_cli(
-                "properties", str(after), str(table), "concepts",
+                "properties", str(after), "concepts", "--classification", str(table),
                 "--baseline", str(before), "--baseline-report", str(report))
             self.assertEqual(code, 1)
             self.assertIn("only one", err)
             destination = root / "out.json"
             code, out, err = run_cli(
-                "properties", str(quiet), str(table), "concepts", "-o", str(destination))
+                "properties", str(quiet), "concepts", "--classification", str(table), "-o", str(destination))
             self.assertEqual(code, 0, err)
             self.assertEqual(out, "")
             self.assertIn("properties", json.loads(destination.read_text(encoding="utf-8")))
@@ -502,7 +502,7 @@ class PropertiesCliTests(unittest.TestCase):
                 "narrower": {"disjoint_with": [{"relation": "similarTo"}, {"relation": "blocks"}]},
             }))
             code, out, err = run_cli(
-                "properties", str(after), str(partners), "concepts",
+                "properties", str(after), "concepts", "--classification", str(partners),
                 "--format", "mermaid", "--relation", "narrower", "--property", "disjoint_with")
             self.assertEqual(code, 1)
             self.assertIn("--partner", err)

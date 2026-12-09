@@ -222,11 +222,11 @@ class PinLagTests(unittest.TestCase):
             blank = topontology.graph_from_vendor_lock(lock)
             self.assertNotIn("pinned", blank["edges"][0])
             code, out, err = run_cli(
-                str(graph), "tests/fixtures/vendor-classes.json", "demo", "--format", "text")
+                str(graph), "demo", "--classification", "tests/fixtures/vendor-classes.json", "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("pin_lag:", out)
             self.assertIn("commits=2", out)
-            code, out, err = run_cli(str(graph), "tests/fixtures/vendor-classes.json", "demo", "--json")
+            code, out, err = run_cli(str(graph), "demo", "--classification", "tests/fixtures/vendor-classes.json", "--json")
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out)["pin_lag"][0]["merges"], 1)
 
@@ -260,13 +260,13 @@ class SiblingsCoverTests(unittest.TestCase):
             path = Path(tmp) / "siblings.py"
             path.write_text('SIBLINGS = {"wide": ("p", "q"), "narrow": ("p",)}\n', encoding="utf-8")
             code, out, err = run_cli(
-                str(path), "tests/fixtures/sibling-classes.json", "siblings",
+                str(path), "siblings", "--classification", "tests/fixtures/sibling-classes.json",
                 "--graph-format", "aoi-siblings", "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("siblings_cover: exact size=1 wide", out)
             self.assertIn("unique narrow: (none)", out)
             code, out, err = run_cli(
-                str(path), "tests/fixtures/sibling-classes.json", "siblings",
+                str(path), "siblings", "--classification", "tests/fixtures/sibling-classes.json",
                 "--graph-format", "aoi-siblings", "--json")
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out)["siblings_cover"]["cover"], ["wide"])
@@ -328,7 +328,7 @@ class OtlImportTests(unittest.TestCase):
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "ontautology_graphs.py").write_text("", encoding="utf-8")
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--otl-root", str(root),
             )
             self.assertEqual(code, 1)

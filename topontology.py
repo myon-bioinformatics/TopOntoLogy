@@ -1810,26 +1810,6 @@ def _load_classes(path, profile):
     return found
 
 
-def _profile_text(value):
-    if isinstance(value, Path):
-        return value.as_posix()
-    return value
-
-
-def _graph_positionals(graph, classification, profile):
-    """``graph [classification] profile``. Two tokens are graph and profile."""
-    if profile is None and classification is not None:
-        return graph, None, _profile_text(classification)
-    return graph, classification, profile
-
-
-def _series_positionals(classification, profile):
-    """``[classification] profile``. One token is the profile."""
-    if profile is None and classification is not None:
-        return None, _profile_text(classification)
-    return classification, profile
-
-
 def _require_path(value, what):
     if value is None:
         raise ValueError(f"pass the {what}")
@@ -1842,12 +1822,10 @@ def _require_profile(value):
     return value
 
 
-def _resolve_classification(positional, option, tax_explicit):
-    """Option, then the positional table, then TaxOntOy's otl-relations.json."""
+def _resolve_classification(option, tax_explicit):
+    """An explicit table or TaxOntOy's otl-relations.json."""
     if option is not None:
         return Path(option)
-    if positional is not None:
-        return Path(positional)
     return onto_path.marker_file("TaxOntOy", tax_explicit, anchor=Path(__file__))
 
 
@@ -1869,7 +1847,7 @@ def _add_root_options(parser):
 def _add_classification_option(parser):
     names = ", ".join(PROFILE_NAMES)
     parser.add_argument(
-        "--classification", dest="classification_option", type=Path,
+        "--classification", type=Path,
         help=f"classification table (default: TaxOntOy otl-relations.json; profiles include {names})",
     )
 
@@ -2744,7 +2722,6 @@ def excluded_impact(graph, classes, table, profile, *, cycle_limit=DEFAULT_CYCLE
 
 def series_main(argv):
     parser = argparse.ArgumentParser(prog=f"{TOOL_NAME} series", description="Compare an ordered list of graph snapshots.")
-    parser.add_argument("classification", nargs="?", type=Path,help="classification table; a single positional is the profile")
     parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
     _add_classification_option(parser)
     _add_root_options(parser)
@@ -2759,9 +2736,8 @@ def series_main(argv):
     fmt = _resolve_format(args)
     if args.cycle_limit < 0:
         raise ValueError("--cycle-limit must be >= 0")
-    positional, profile = _series_positionals(args.classification, args.profile)
-    profile = _require_profile(profile)
-    classification = _resolve_classification(positional, args.classification_option, args.taxontoy_root)
+    profile = _require_profile(args.profile)
+    classification = _resolve_classification(args.classification, args.taxontoy_root)
     classes = _load_classes(classification, profile)
     directions = _direction_map(json.loads(classification.read_text(encoding="utf-8")))
     snapshots = []
@@ -3057,7 +3033,6 @@ def excluded_main(argv):
         description="Compare each class with and without the table's excluded relations.",
     )
     parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("classification", nargs="?", type=Path,help="classification table; with two positionals the second is the profile")
     parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
     _add_classification_option(parser)
     _add_root_options(parser)
@@ -3070,10 +3045,9 @@ def excluded_main(argv):
     fmt = _resolve_format(args)
     if args.cycle_limit < 0:
         raise ValueError("--cycle-limit must be >= 0")
-    graph, positional, profile = _graph_positionals(args.graph, args.classification, args.profile)
-    graph_path = _require_path(graph, "graph path")
-    profile = _require_profile(profile)
-    classification = _resolve_classification(positional, args.classification_option, args.taxontoy_root)
+    graph_path = _require_path(args.graph, "graph path")
+    profile = _require_profile(args.profile)
+    classification = _resolve_classification(args.classification, args.taxontoy_root)
     classes = _load_classes(classification, profile)
     table = json.loads(classification.read_text(encoding="utf-8"))
     graph = _load_graph(graph_path, args.graph_format)
@@ -3110,7 +3084,6 @@ def properties_main(argv):
         description="Report declared property violations, and regressions against a baseline.",
     )
     parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("classification", nargs="?", type=Path,help="classification table; with two positionals the second is the profile")
     parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
     _add_classification_option(parser)
     _add_root_options(parser)
@@ -3132,10 +3105,9 @@ def properties_main(argv):
         raise ValueError("--fail-on-regression requires --baseline or --baseline-report")
     if args.baseline is not None and args.baseline_report is not None:
         raise ValueError("use only one of --baseline and --baseline-report")
-    graph_path, positional, profile = _graph_positionals(args.graph, args.classification, args.profile)
-    graph_path = _require_path(graph_path, "graph path")
-    profile = _require_profile(profile)
-    classification = _resolve_classification(positional, args.classification_option, args.taxontoy_root)
+    graph_path = _require_path(args.graph, "graph path")
+    profile = _require_profile(args.profile)
+    classification = _resolve_classification(args.classification, args.taxontoy_root)
     classes = _load_classes(classification, profile)
     table = json.loads(classification.read_text(encoding="utf-8"))
     graph = _load_graph(graph_path, args.graph_format)
@@ -3210,7 +3182,6 @@ def main(argv=None):
             return 1
     parser = argparse.ArgumentParser(prog=TOOL_NAME, description=__doc__)
     parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("classification", nargs="?", type=Path,help="classification table; with two positionals the second is the profile")
     parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
     _add_classification_option(parser)
     _add_root_options(parser)
@@ -3243,11 +3214,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         fmt = _resolve_format(args)
-        graph, positional, profile = _graph_positionals(args.graph, args.classification, args.profile)
-        args.graph = _require_path(graph, "graph path")
-        args.profile = _require_profile(profile)
-        args.classification = _resolve_classification(
-            positional, args.classification_option, args.taxontoy_root)
+        args.graph = _require_path(args.graph, "graph path")
+        args.profile = _require_profile(args.profile)
+        args.classification = _resolve_classification(args.classification, args.taxontoy_root)
         boundary = _resolve_boundary(args.boundary)
         if args.cycle_limit < 0:
             raise ValueError("--cycle-limit must be >= 0")
