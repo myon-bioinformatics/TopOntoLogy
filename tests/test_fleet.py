@@ -14,7 +14,7 @@ class VendorLock(unittest.TestCase):
     def test_fleet_check_is_the_accepted_parent_commit(self):
         fleet.check_lock(ROOT, sources={
             "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
-            "AGENTS.md": (fleet.PARENT, "templates/AGENTS.md"),
+            "AGENTS.md": (fleet.PARENT, "templates/agents/TopOntoLogy.md"),
             "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
             "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
             "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cacherecycle.py"),
