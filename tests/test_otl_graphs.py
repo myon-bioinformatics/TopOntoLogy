@@ -289,7 +289,7 @@ class PropertiesRoleTests(unittest.TestCase):
                 "properties": {},
             }), encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(path, "properties")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
             self.assertEqual(str(raised.exception), "unknown profile: properties")
             path.write_text(json.dumps({
                 "schema": "taxontoy-relations/2",
@@ -297,7 +297,7 @@ class PropertiesRoleTests(unittest.TestCase):
                 "properties": [],
             }), encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(path, "properties")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
             self.assertEqual(str(raised.exception), "unknown profile: properties")
 
     def test_calling_mixed_metadata_is_killed(self):
@@ -312,10 +312,10 @@ class PropertiesRoleTests(unittest.TestCase):
                 "properties": {"classes": ["hierarchy"]},
             }), encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(path, "properties")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
             self.assertIn("mixes", str(raised.exception))
             with self.assertRaises(ValueError) as raised:
-                mutant._load_classes(path, "properties")
+                mutant._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
             self.assertEqual(str(raised.exception), "unknown profile: properties")
 
 

@@ -2,6 +2,7 @@
 import hashlib, io, json, os, sys, tempfile, unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import _clear_roots, topontology
 from topolib import load_cli_args, onto_path
@@ -126,8 +127,8 @@ class SummarizeTests(unittest.TestCase):
         table_path = onto_path.marker_file("TaxOntOy", anchor=ROOT)
         table = json.loads(table_path.read_text(encoding="utf-8"))
         classes = {
-            **topontology._load_classes(table_path, "concepts"),
-            **topontology._load_classes(table_path, "audit"),
+            **topontology._classes_for_profile(table, "concepts"),
+            **topontology._classes_for_profile(table, "audit"),
         }
         directions = topontology._direction_map(table)
         self.assertEqual(classes["narrower"], "hierarchy")
@@ -621,6 +622,66 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("source", err)
             self.assertNotIn("Traceback", err)
+
+    def test_classification_is_parsed_and_hashed_from_one_read(self):
+        graph = ROOT / "tests/fixtures/graph.json"
+        other = ROOT / "tests/fixtures/graph-extended.json"
+        raw = (ROOT / "tests/fixtures/relations-v3.json").read_bytes().replace(b"\n", b"\r\n")
+        read_bytes, read_text = Path.read_bytes, Path.read_text
+        loads = json.loads
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "table.json"
+            table.write_bytes(raw)
+            boundary = Path(tmp) / "boundary.json"
+            boundary.write_bytes(raw)
+            targets = {table, boundary}
+            seen = []
+            parses = []
+
+            def tracked_bytes(path):
+                if path in targets:
+                    seen.append(path)
+                return read_bytes(path)
+
+            def tracked_text(path, *args, **kwargs):
+                if path in targets:
+                    self.fail("classification must use its original bytes")
+                return read_text(path, *args, **kwargs)
+
+            def tracked_loads(value, *args, **kwargs):
+                if value == raw.decode("utf-8"):
+                    parses.append(value)
+                return loads(value, *args, **kwargs)
+
+            cases = (
+                ([str(graph), "concepts"], [table]),
+                (["series", "concepts", "--snapshot", f"one={graph}",
+                  "--snapshot", f"two={other}"], [table]),
+                (["excluded", str(graph), "concepts"], [table]),
+                (["properties", str(graph), "concepts"], [table]),
+                ([str(graph), "concepts", "--compare", str(other)], [table]),
+                ([str(graph), "concepts", "--class", "hierarchy", "--compare-class", "similarity"], [table]),
+                ([str(graph), "concepts", "--boundary", str(boundary)], [table, boundary]),
+                ([str(graph), "concepts", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked"], [table]),
+            )
+            for argv, expected in cases:
+                with self.subTest(argv=argv):
+                    seen.clear()
+                    parses.clear()
+                    with patch.object(Path, "read_bytes", tracked_bytes), \
+                            patch.object(Path, "read_text", tracked_text), \
+                            patch.object(topontology.json, "loads", tracked_loads):
+                        code, out = run_main([*argv, "--classification", str(table)])
+                    self.assertEqual(code, 0)
+                    self.assertEqual(seen, expected)
+                    self.assertEqual(len(parses), len(expected))
+                    provenance = loads(out)["provenance"]
+                    records = [provenance["classification"]] if "classification" in provenance else [
+                        provenance[side]["classification"] for side in ("left", "right")
+                    ]
+                    for record in records:
+                        self.assertEqual(record["sha256"], hashlib.sha256(raw).hexdigest())
+                    self.assertEqual({record["path"] for record in records}, {path.as_posix() for path in expected})
 
     def test_short_form_ignores_dropped_env_vars(self):
         expected = read_expected_json("summary.json")

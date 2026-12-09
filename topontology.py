@@ -1008,15 +1008,8 @@ def file_record(path):
     return {"path": path.as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def input_provenance(graph, classification, profile, *, class_name=None):
-    record = {
-        "graph": file_record(graph),
-        "classification": file_record(classification),
-        "profile": profile,
-    }
-    if class_name is not None:
-        record["class"] = class_name
-    return record
+def input_provenance(graph_record, classification_record, profile):
+    return {"graph": graph_record, "classification": classification_record, "profile": profile}
 
 
 def document(body, provenance):
@@ -1777,7 +1770,7 @@ def _direction_map(table):
     return found
 
 
-def _load_classes(path, profile):
+def _classes_for_profile(table, profile):
     """Return the relation-to-class map named ``profile``.
 
     A table without ``schema`` is a map of profile name to that map. ``/1``,
@@ -1788,7 +1781,6 @@ def _load_classes(path, profile):
     relation-to-class map. Mixing the two is an error. Any other
     ``taxontoy-relations/N`` schema is rejected.
     """
-    table = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(table, dict):
         raise ValueError(f"unknown profile: {profile}")
     schema = table.get("schema")
@@ -1808,6 +1800,14 @@ def _load_classes(path, profile):
     if profile in reserved or not isinstance(found, dict):
         raise ValueError(f"unknown profile: {profile}")
     return found
+
+
+def _load_classification(path, profile):
+    raw = path.read_bytes()
+    table = json.loads(raw.decode("utf-8"))
+    return table, _classes_for_profile(table, profile), {
+        "path": path.as_posix(), "sha256": hashlib.sha256(raw).hexdigest(),
+    }
 
 
 def _require_path(value, what):
@@ -2738,8 +2738,8 @@ def series_main(argv):
         raise ValueError("--cycle-limit must be >= 0")
     profile = _require_profile(args.profile)
     classification = _resolve_classification(args.classification, args.taxontoy_root)
-    classes = _load_classes(classification, profile)
-    directions = _direction_map(json.loads(classification.read_text(encoding="utf-8")))
+    table, classes, classification_record = _load_classification(classification, profile)
+    directions = _direction_map(table)
     snapshots = []
     for label, path in _resolve_snapshots(args.snapshot):
         snapshots.append({
@@ -2753,7 +2753,7 @@ def series_main(argv):
             {"label": item["label"], "path": item["path"].as_posix(), "sha256": file_record(item["path"])["sha256"]}
             for item in snapshots
         ],
-        "classification": file_record(classification),
+        "classification": classification_record,
         "profile": profile,
     }
     document_body = document(body, provenance)
@@ -3048,11 +3048,10 @@ def excluded_main(argv):
     graph_path = _require_path(args.graph, "graph path")
     profile = _require_profile(args.profile)
     classification = _resolve_classification(args.classification, args.taxontoy_root)
-    classes = _load_classes(classification, profile)
-    table = json.loads(classification.read_text(encoding="utf-8"))
+    table, classes, classification_record = _load_classification(classification, profile)
     graph = _load_graph(graph_path, args.graph_format)
     body = excluded_impact(graph, classes, table, profile, cycle_limit=args.cycle_limit)
-    document_body = document(body, input_provenance(graph_path, classification, profile))
+    document_body = document(body, input_provenance(file_record(graph_path), classification_record, profile))
     text = _excluded_text(document_body) if fmt == "text" else dump_json(document_body)
     if args.output is None:
         sys.stdout.write(text)
@@ -3108,11 +3107,10 @@ def properties_main(argv):
     graph_path = _require_path(args.graph, "graph path")
     profile = _require_profile(args.profile)
     classification = _resolve_classification(args.classification, args.taxontoy_root)
-    classes = _load_classes(classification, profile)
-    table = json.loads(classification.read_text(encoding="utf-8"))
+    table, classes, classification_record = _load_classification(classification, profile)
     graph = _load_graph(graph_path, args.graph_format)
     rows = evaluate_properties(graph, classes, table)
-    provenance = input_provenance(graph_path, classification, profile)
+    provenance = input_provenance(file_record(graph_path), classification_record, profile)
     body = {"properties": rows}
     if args.baseline is not None or args.baseline_report is not None:
         if args.baseline is not None:
@@ -3241,11 +3239,11 @@ def main(argv=None):
             raise ValueError("--format mermaid requires --class")
         if args.compare_class and not args.class_name:
             raise ValueError("--compare-class requires --class")
-        classes = _load_classes(args.classification, args.profile)
-        directions = _direction_map(json.loads(args.classification.read_text(encoding="utf-8")))
+        table, classes, classification_record = _load_classification(args.classification, args.profile)
+        directions = _direction_map(table)
         graph = _load_graph(args.graph, args.graph_format)
         report = summarize(graph, classes, cycle_limit=args.cycle_limit, directions=directions)
-        provenance = input_provenance(args.graph, args.classification, args.profile)
+        provenance = input_provenance(file_record(args.graph), classification_record, args.profile)
         if fmt == "mermaid":
             _require_class(report, args.class_name, "--class")
             kept, _pairs = _collapse_edges(graph["edges"], directions)
@@ -3258,7 +3256,7 @@ def main(argv=None):
             body = compare_graphs(report, other_report)
             both = {
                 "left": provenance,
-                "right": input_provenance(args.compare, args.classification, args.profile),
+                "right": input_provenance(file_record(args.compare), classification_record, args.profile),
             }
             text = dump_json(document(body, both)) if fmt in ("json", "canonical") else render_text(document(body, both))
         elif args.compare_class:
@@ -3266,18 +3264,17 @@ def main(argv=None):
             _require_class(report, args.compare_class, "--compare-class")
             body = compare_classes(report, args.class_name, args.compare_class)
             both = {
-                "left": input_provenance(args.graph, args.classification, args.profile, class_name=args.class_name),
-                "right": input_provenance(
-                    args.graph, args.classification, args.profile, class_name=args.compare_class),
+                "left": {**provenance, "class": args.class_name},
+                "right": {**provenance, "class": args.compare_class},
             }
             text = dump_json(document(body, both)) if fmt in ("json", "canonical") else render_text(document(body, both))
         elif boundary or args.merge or args.split:
             if boundary:
-                other_classes = _load_classes(boundary, args.profile)
-                right_provenance = input_provenance(args.graph, boundary, args.profile)
+                _, other_classes, other_record = _load_classification(boundary, args.profile)
+                right_provenance = {**provenance, "classification": other_record}
             elif args.merge:
                 other_classes = merged_classification(classes, args.merge, args.into)
-                right_provenance = input_provenance(args.graph, args.classification, args.profile)
+                right_provenance = dict(provenance)
                 right_provenance["mapping"] = {
                     "operation": "merge",
                     "classes": list(args.merge),
@@ -3286,7 +3283,7 @@ def main(argv=None):
             else:
                 other_classes = split_classification(
                     classes, args.split, dict(_parse_assignment(item) for item in args.assign))
-                right_provenance = input_provenance(args.graph, args.classification, args.profile)
+                right_provenance = dict(provenance)
                 right_provenance["mapping"] = {
                     "operation": "split",
                     "class": args.split,
