@@ -125,8 +125,7 @@ class RealSiblingTests(unittest.TestCase):
     def test_declared_graph_counts_the_mutual_sibling_cycle(self):
         code, out, err = run_cli(
             "tests/fixtures/siblings/aoi.py",
-            "tests/fixtures/sibling-classes.json",
-            "siblings",
+            "siblings", "--classification", "tests/fixtures/sibling-classes.json",
             "--graph-format", "aoi-siblings",
             "--format", "canonical",
         )
@@ -149,8 +148,7 @@ class RealSiblingTests(unittest.TestCase):
     def test_py_imports_graph_keeps_unmapped_edges(self):
         code, out, err = run_cli(
             "tests/fixtures/siblings/py-imports.json",
-            "tests/fixtures/sibling-classes.json",
-            "siblings",
+            "siblings", "--classification", "tests/fixtures/sibling-classes.json",
             "--graph-format", "py-imports",
             "--format", "canonical",
         )
@@ -526,7 +524,7 @@ class DepsCliTests(unittest.TestCase):
             ["deps", "--declared", str(DECLARED), "--source", f"dragowing={DECLARED}"],
             ["deps", "--declared", str(DECLARED), "--import-map", str(DECLARED), "--source", f"queryu={QUERYU}"],
             ["deps", "--declared", str(DECLARED), "--source", f"queryu={QUERYU}", "--json", "--format", "text"],
-            ["tests/fixtures/siblings/aoi.py", "tests/fixtures/sibling-classes.json", "siblings"],
+            ["tests/fixtures/siblings/aoi.py", "siblings", "--classification", "tests/fixtures/sibling-classes.json"],
         ]
         for args in cases:
             code, _out, err = run_cli(*args)
@@ -546,7 +544,7 @@ class DepsCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("repo dragowing:", out)
         code, out, err = run_cli(
-            "series", "tests/fixtures/sibling-classes.json", "siblings",
+            "series", "siblings", "--classification", "tests/fixtures/sibling-classes.json",
             "--snapshot", "one=tests/fixtures/siblings/aoi.py",
             "--snapshot", "two=tests/fixtures/siblings/aoi.py",
             "--graph-format", "aoi-siblings",

@@ -241,7 +241,7 @@ class CliTests(unittest.TestCase):
             table = Path(tmp) / "table.json"
             graph.write_text(json.dumps(GRAPH), encoding="utf-8")
             table.write_text(json.dumps({"concepts": CONCEPTS}), encoding="utf-8")
-            code, out = run_main([str(graph), str(table), "concepts"])
+            code, out = run_main([str(graph), "concepts", "--classification", str(table)])
             self.assertEqual(code, 0)
             body = json.loads(out)
             self.assertEqual(body["tool"]["version"], topontology.__version__)
@@ -251,35 +251,35 @@ class CliTests(unittest.TestCase):
                 body["provenance"]["classification"]["sha256"],
                 hashlib.sha256(table.read_bytes()).hexdigest(),
             )
-            code, text = run_main([str(graph), str(table), "concepts", "--format", "text"])
+            code, text = run_main([str(graph), "concepts", "--classification", str(table), "--format", "text"])
             self.assertEqual(code, 0)
             self.assertIn(f"tool: topontology {topontology.__version__}", text)
             self.assertIn("independent_cycles: 1", text)
             self.assertIn(body["provenance"]["graph"]["sha256"], text)
-            self.assertEqual(run_main([str(graph), str(table), "concepts", "--json"])[0], 0)
-            self.assertEqual(run_main([str(graph), str(table), "missing"])[0], 1)
+            self.assertEqual(run_main([str(graph), "concepts", "--classification", str(table), "--json"])[0], 0)
+            self.assertEqual(run_main([str(graph), "missing", "--classification", str(table)])[0], 1)
 
     def test_canonical_json_matches_committed_output(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical")
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "canonical")
         self.assertEqual(code, 0, err)
         same, other, other_err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "json")
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "json")
         self.assertEqual(same, 0, other_err)
         flagged, flagged_out, flagged_err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--json")
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--json")
         self.assertEqual(flagged, 0, flagged_err)
         expected = read_expected_json("summary.json")
         self.assertEqual(out, expected)
         self.assertEqual(other, expected)
         self.assertEqual(flagged_out, expected)
         _, again, _ = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical")
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "canonical")
         self.assertEqual(again, out)
 
     def test_mermaid_matches_committed_output(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--format", "mermaid", "--class", "hierarchy")
         self.assertEqual(code, 0, err)
         expected = (ROOT / "tests/expected/hierarchy.mmd").read_text(encoding="utf-8")
@@ -288,7 +288,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("sha256:", out)
         self.assertIn('n0 -->|"narrower"| n1', out)
         self.assertEqual(run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "mermaid")[0], 1)
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "mermaid")[0], 1)
 
     def test_string_nodes_have_a_deterministic_diagram(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,8 +299,8 @@ class CliTests(unittest.TestCase):
                 "edges": [{"source": "B", "kind": "narrower", "target": "A"}],
             }), encoding="utf-8")
             table.write_text(json.dumps({"demo": {"narrower": "hierarchy"}}), encoding="utf-8")
-            code, first = run_main([str(graph), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
-            code2, second = run_main([str(graph), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
+            code, first = run_main([str(graph), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
+            code2, second = run_main([str(graph), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
         self.assertEqual(code, 0)
         self.assertEqual(code2, 0)
         self.assertEqual(first, second)
@@ -309,7 +309,7 @@ class CliTests(unittest.TestCase):
 
     def test_two_graph_comparison_names_both_inputs(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical")
         self.assertEqual(code, 0, err)
         expected = read_expected_json("compare.json")
@@ -336,7 +336,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(body["classes"]["hierarchy"]["right"]["independent_cycles"], 1)
         self.assertIsNone(body["classes"]["similarity"]["delta"]["depth"])
         text_code, text, text_err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--compare", "tests/fixtures/graph-extended.json", "--format", "text")
         self.assertEqual(text_code, 0, text_err)
         self.assertIn("left_graph_sha256:", text)
@@ -346,7 +346,7 @@ class CliTests(unittest.TestCase):
 
     def test_two_class_comparison_names_both_classes(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--class", "hierarchy", "--compare-class", "similarity", "--format", "json")
         self.assertEqual(code, 0, err)
         body = json.loads(out)
@@ -362,7 +362,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "out.json"
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--format", "canonical", "-o", str(dest))
             self.assertEqual(code, 0, err)
             self.assertEqual(out, "")
@@ -371,14 +371,14 @@ class CliTests(unittest.TestCase):
 
     def test_rejected_flag_combinations(self):
         self.assertEqual(run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--compare", "tests/fixtures/graph-extended.json", "--compare-class", "similarity",
             "--class", "hierarchy")[0], 1)
         self.assertEqual(run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--format", "text", "--json")[0], 1)
         self.assertEqual(run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--cycle-limit", "-1")[0], 1)
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--cycle-limit", "-1")[0], 1)
 
     def test_source_does_not_search_checkouts(self):
         text = (ROOT / "topontology.py").read_text(encoding="utf-8")
@@ -480,19 +480,19 @@ class NodeIdTests(unittest.TestCase):
             mixed = Path(tmp) / "mixed.json"
             mixed.write_text(json.dumps(MIXED_GRAPH), encoding="utf-8")
 
-            code, out = run_main([str(numeric), str(table), "demo"])
+            code, out = run_main([str(numeric), "demo", "--classification", str(table)])
             self.assertEqual(code, 0)
             body = json.loads(out)
             self.assertEqual(body["classes"]["hierarchy"]["multiple_sources"], [3])
             self.assertEqual(body["classes"]["similarity"]["sample_cycles"], [[2, 3, 2]])
 
-            code, text = run_main([str(numeric), str(table), "demo", "--format", "text"])
+            code, text = run_main([str(numeric), "demo", "--classification", str(table), "--format", "text"])
             self.assertEqual(code, 0)
             self.assertIn("multiple_sources: 3", text)
             self.assertIn("2 → 3 → 2", text)
 
             code, mermaid = run_main(
-                [str(numeric), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
+                [str(numeric), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
             self.assertEqual(code, 0)
             self.assertIn('["A"]', mermaid)
             self.assertIn('["2"]', mermaid)
@@ -500,7 +500,7 @@ class NodeIdTests(unittest.TestCase):
             self.assertIn('-->|"narrower"|', mermaid)
 
             code, compared = run_main([
-                str(numeric), str(table), "demo", "--compare", str(extended), "--format", "json",
+                str(numeric), "demo", "--classification", str(table), "--compare", str(extended), "--format", "json",
             ])
             self.assertEqual(code, 0)
             delta = json.loads(compared)["classes"]["hierarchy"]["delta"]
@@ -508,20 +508,20 @@ class NodeIdTests(unittest.TestCase):
             self.assertEqual(delta["incident_nodes"], 1)
             self.assertEqual(delta["depth"], 1)
 
-            code, mixed_json = run_main([str(mixed), str(table), "demo"])
+            code, mixed_json = run_main([str(mixed), "demo", "--classification", str(table)])
             self.assertEqual(code, 0)
             mixed_body = json.loads(mixed_json)
             cycle = mixed_body["classes"]["hierarchy"]["order_cycle"]
             self.assertTrue(any(node == 1 and not isinstance(node, str) for node in cycle))
             self.assertTrue(any(node == "1" for node in cycle))
 
-            code, mixed_text = run_main([str(mixed), str(table), "demo", "--format", "text"])
+            code, mixed_text = run_main([str(mixed), "demo", "--classification", str(table), "--format", "text"])
             self.assertEqual(code, 0)
             self.assertIn("1 → 1 → 1", mixed_text)
             self.assertIn("independent_cycles: 1", mixed_text)
 
             code, mixed_mermaid = run_main(
-                [str(mixed), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
+                [str(mixed), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
             self.assertEqual(code, 0, mixed_mermaid)
             # Display names stay distinct; ONTO remaps IDs to n0, n1, ...
             self.assertIn('["int-one"]', mixed_mermaid)
@@ -531,7 +531,7 @@ class NodeIdTests(unittest.TestCase):
             self.assertEqual(mixed_mermaid.count("narrower"), 3)
 
             code, mixed_compare = run_main([
-                str(mixed), str(table), "demo", "--class", "hierarchy",
+                str(mixed), "demo", "--classification", str(table), "--class", "hierarchy",
                 "--compare-class", "similarity", "--format", "json",
             ])
             self.assertEqual(code, 0)
@@ -565,7 +565,7 @@ class NodeIdTests(unittest.TestCase):
             distinct.write_text(json.dumps(unique), encoding="utf-8")
 
             code, mermaid = run_main(
-                [str(collision), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
+                [str(collision), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
             self.assertEqual(code, 0, mermaid)
             boxes = [line.strip() for line in mermaid.splitlines() if '["' in line and line.strip().startswith("n")]
             labels = []
@@ -579,7 +579,7 @@ class NodeIdTests(unittest.TestCase):
             self.assertIn("int:1", labels)
 
             code, unchanged = run_main(
-                [str(distinct), str(table), "demo", "--format", "mermaid", "--class", "hierarchy"])
+                [str(distinct), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy"])
             self.assertEqual(code, 0, unchanged)
             self.assertIn('["A"]', unchanged)
             self.assertIn('["2"]', unchanged)
@@ -602,7 +602,7 @@ class CliErrorAndCoverageTests(unittest.TestCase):
         self.assertIn("relation", str(raised.exception))
         with tempfile.TemporaryDirectory() as tmp:
             graph, table = _write_pair(tmp, {"edges": [{"source": "A", "target": "B"}]})
-            code, out, err = run_cli(str(graph), str(table), "demo")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertEqual(out, "")
             self.assertIn("missing both 'kind' and 'relation'", err)
@@ -617,7 +617,7 @@ class CliErrorAndCoverageTests(unittest.TestCase):
         self.assertIn("source", str(raised.exception))
         with tempfile.TemporaryDirectory() as tmp:
             graph, table = _write_pair(tmp, {"edges": [{"kind": "narrower", "target": "B"}]})
-            code, out, err = run_cli(str(graph), str(table), "demo")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertIn("source", err)
             self.assertNotIn("Traceback", err)
@@ -645,7 +645,7 @@ class CliErrorAndCoverageTests(unittest.TestCase):
         self.assertIn("pass the profile", err)
         self.assertNotIn("Traceback", err)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             env={
                 "TOPONTOLOGY_GRAPH": "/missing/graph.json",
                 "TOPONTOLOGY_CLASSIFICATION": "/missing/table.json",
@@ -670,56 +670,56 @@ class CliErrorAndCoverageTests(unittest.TestCase):
                                 encoding="utf-8")
             dest = Path(tmp) / "class.txt"
 
-            code, out, err = run_cli(missing, str(table), "demo")
+            code, out, err = run_cli(missing, "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertTrue(err)
             self.assertNotIn("Traceback", err)
 
-            code, out, err = run_cli(str(bad_json), str(table), "demo")
+            code, out, err = run_cli(str(bad_json), "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertNotIn("Traceback", err)
 
-            code, out, err = run_cli(str(not_graph), str(table), "demo")
+            code, out, err = run_cli(str(not_graph), "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertIn("edges array", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--format", "mermaid", "--compare", "tests/fixtures/graph-extended.json",
                 "--class", "hierarchy")
             self.assertEqual(code, 1)
             self.assertIn("mermaid", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--format", "mermaid", "--class", "hierarchy", "--compare-class", "similarity")
             self.assertEqual(code, 1)
             self.assertIn("mermaid", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--compare-class", "similarity")
             self.assertEqual(code, 1)
             self.assertIn("--compare-class requires --class", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--class", "missing")
             self.assertEqual(code, 1)
             self.assertIn("unknown class for --class", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--class", "hierarchy", "--compare-class", "missing")
             self.assertEqual(code, 1)
             self.assertIn("unknown class for --compare-class", err)
 
-            code, out, err = run_cli(str(graph), str(empty_profile), "demo", "--class", "hierarchy")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(empty_profile), "--class", "hierarchy")
             self.assertEqual(code, 1)
             self.assertIn("(none)", err)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--class", "hierarchy", "--format", "text", "-o", str(dest))
             self.assertEqual(code, 0, err)
             self.assertEqual(out, "")
@@ -727,7 +727,7 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             self.assertIn("unclassified_edges: 1", dest.read_text(encoding="utf-8"))
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--class", "hierarchy", "--compare-class", "similarity", "--format", "text")
             self.assertEqual(code, 0, err)
             self.assertIn("left_class: hierarchy", out)
@@ -735,12 +735,12 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             self.assertIn("hierarchy vs similarity:", out)
 
             code, out, err = run_cli(
-                str(no_nodes), str(table), "demo", "--format", "mermaid", "--class", "hierarchy")
+                str(no_nodes), "demo", "--classification", str(table), "--format", "mermaid", "--class", "hierarchy")
             self.assertEqual(code, 0, err)
             self.assertIn("flowchart TD", out)
 
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 "--cycle-limit", "0")
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out)["classes"]["similarity"]["sample_cycles"], [])
@@ -748,13 +748,13 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             # table that is not an object
             not_table = Path(tmp) / "not-table.json"
             not_table.write_text("[]", encoding="utf-8")
-            code, out, err = run_cli(str(graph), str(not_table), "demo")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(not_table))
             self.assertEqual(code, 1)
             self.assertIn("unknown profile", err)
 
             bad_profile = Path(tmp) / "bad-profile.json"
             bad_profile.write_text(json.dumps({"demo": []}), encoding="utf-8")
-            code, out, err = run_cli(str(graph), str(bad_profile), "demo")
+            code, out, err = run_cli(str(graph), "demo", "--classification", str(bad_profile))
             self.assertEqual(code, 1)
             self.assertIn("unknown profile", err)
 
@@ -782,13 +782,13 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             unhashable.write_text(json.dumps({
                 "edges": [{"source": {"x": 1}, "kind": "narrower", "target": "B"}],
             }), encoding="utf-8")
-            code, out, err = run_cli(str(unhashable), str(table), "demo")
+            code, out, err = run_cli(str(unhashable), "demo", "--classification", str(table))
             self.assertEqual(code, 1)
             self.assertNotIn("Traceback", err)
 
     def test_json_flag_with_canonical_format(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+            "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
             "--json", "--format", "canonical")
         self.assertEqual(code, 0, err)
         expected = read_expected_json("summary.json")

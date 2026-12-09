@@ -280,7 +280,7 @@ class ExcludedImpactTests(unittest.TestCase):
 class ExcludedCliTests(unittest.TestCase):
     def test_canonical_output_and_text_flags(self):
         code, out, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit",
+            "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json",
             "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
@@ -291,7 +291,7 @@ class ExcludedCliTests(unittest.TestCase):
         self.assertEqual(body["provenance"]["profile"], "audit")
         self.assertEqual(body["acyclicity_flags"], [{"class": "dependency", "relation": "blocks"}])
         code, text, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit",
+            "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json",
             "--format", "text",
         )
         self.assertEqual(code, 0, err)
@@ -303,13 +303,13 @@ class ExcludedCliTests(unittest.TestCase):
         self.assertIn("exclusion_passes_acyclicity=yes", text)
         self.assertIn("split_components=yes", text)
         code, sugar, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit",
+            "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json",
             "--json",
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(sugar, out)
         code, out, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit",
+            "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json",
             "--json", "--format", "text",
         )
         self.assertEqual(code, 1)
@@ -320,8 +320,7 @@ class ExcludedCliTests(unittest.TestCase):
         code, out, err = run_cli(
             "excluded",
             "tests/fixtures/excluded-graph.json",
-            "tests/fixtures/excluded-relations.json",
-            "cases",
+            "cases", "--classification", "tests/fixtures/excluded-relations.json",
             "--format", "json",
             env={
                 "TOPONTOLOGY_GRAPH": "tests/fixtures/graph.json",
@@ -336,7 +335,7 @@ class ExcludedCliTests(unittest.TestCase):
         self.assertEqual(body["acyclicity_flags"], [])
         self.assertIn("hypothesis", body["classes"])
         code, text, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "cases",
+            "excluded", "tests/fixtures/excluded-graph.json", "cases", "--classification", "tests/fixtures/excluded-relations.json",
             "--format", "text",
         )
         self.assertEqual(code, 0, err)
@@ -344,7 +343,7 @@ class ExcludedCliTests(unittest.TestCase):
         self.assertIn("acyclicity_flags: (none)", text)
         self.assertIn("relations: (none)", text)
         code, out, err = run_cli(
-            "excluded", "tests/fixtures/graph.json", "tests/fixtures/excluded-relations.json", "audit",
+            "excluded", "tests/fixtures/graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json",
             env={"TOPONTOLOGY_GRAPH": "tests/fixtures/excluded-graph.json"},
         )
         self.assertEqual(code, 0, err)
@@ -359,7 +358,7 @@ class ExcludedCliTests(unittest.TestCase):
                 "excluded": {"audit": ["belongsTo"]},
             }), encoding="utf-8")
             graph.write_text(json.dumps({"edges": []}), encoding="utf-8")
-            code, out, err = run_cli("excluded", str(graph), str(table), "audit", "--format", "text", "-o", str(dest))
+            code, out, err = run_cli("excluded", str(graph), "audit", "--classification", str(table), "--format", "text", "-o", str(dest))
             self.assertEqual(code, 0, err)
             self.assertEqual(out, "")
             written = dest.read_text(encoding="utf-8")
@@ -367,15 +366,14 @@ class ExcludedCliTests(unittest.TestCase):
             self.assertIn("relation belongsTo edges=0 alias_of=(none)", written)
             self.assertIn("  (no class)", written)
             code, out, err = run_cli(
-                "excluded", str(graph), str(table), "audit", "--cycle-limit", "-1")
+                "excluded", str(graph), "audit", "--classification", str(table), "--cycle-limit", "-1")
             self.assertEqual(code, 1)
             self.assertIn("--cycle-limit", err)
             self.assertNotIn("Traceback", err)
         code, out, err = run_cli(
             "excluded",
             "tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json",
-            "tests/fixtures/vendor-classes.json",
-            "demo",
+            "demo", "--classification", "tests/fixtures/vendor-classes.json",
             "--graph-format", "vendor-lock",
         )
         self.assertEqual(code, 0, err)
@@ -384,7 +382,7 @@ class ExcludedCliTests(unittest.TestCase):
         self.assertGreater(body["classes"]["dependency"]["without"]["edges"], 0)
         self.assertEqual(body["classes"]["dependency"]["delta"]["edges"], 0)
         code, out, err = run_cli(
-            "excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/relations-v3.json", "audit")
+            "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/relations-v3.json")
         self.assertEqual(code, 0, err)
         body = json.loads(out)
         self.assertEqual(body["excluded"], ["hasName"])
@@ -397,7 +395,7 @@ class ExcludedCliTests(unittest.TestCase):
                 "excluded": {"audit": []},
             }), encoding="utf-8")
             code, out, err = run_cli(
-                "excluded", "tests/fixtures/excluded-graph.json", str(unknown), "audit")
+                "excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", str(unknown))
             self.assertEqual(code, 1)
             self.assertIn("unknown relation schema", err)
             self.assertNotIn("Traceback", err)

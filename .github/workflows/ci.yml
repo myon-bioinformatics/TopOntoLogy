@@ -43,7 +43,7 @@ jobs:
         with:
           candidate-versions: "3.12"
           case: >-
-            {"script":"topontology.py","args":["tests/fixtures/graph.json","tests/fixtures/classes.json","demo"]}
+            {"script":"topontology.py","args":["tests/fixtures/graph.json","demo","--classification","tests/fixtures/classes.json"]}
 
   test:
     # 🔁 On schedule, test the commit follow-main produced (ONTO main + refreshed records), not the pre-sync main.

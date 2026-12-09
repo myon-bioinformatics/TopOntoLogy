@@ -52,14 +52,14 @@ def cmd_inference(root: Path) -> int:
 def cmd_regenerate(root: Path) -> int:
     """Regenerate expected outputs and fail on any diff against committed expectations."""
     cases: list[tuple[str, list[str]]] = [
-        ("summary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "canonical"]),
-        ("hierarchy.mmd", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--format", "mermaid", "--class", "hierarchy"]),
-        ("compare.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical"]),
-        ("anomalies.json", ["tests/fixtures/sigma-star.json", "tests/fixtures/sigma-classes.json", "demo", "--anomalies", "--format", "canonical"]),
-        ("boundary.json", ["tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked", "--format", "canonical"]),
-        ("series.json", ["series", "tests/fixtures/classes.json", "demo", "--snapshot", "one=tests/fixtures/series-one.json", "--snapshot", "two=tests/fixtures/series-two.json", "--snapshot", "three=tests/fixtures/series-three.json", "--format", "canonical"]),
+        ("summary.json", ["tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "canonical"]),
+        ("hierarchy.mmd", ["tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--format", "mermaid", "--class", "hierarchy"]),
+        ("compare.json", ["tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--compare", "tests/fixtures/graph-extended.json", "--format", "canonical"]),
+        ("anomalies.json", ["tests/fixtures/sigma-star.json", "demo", "--classification", "tests/fixtures/sigma-classes.json", "--anomalies", "--format", "canonical"]),
+        ("boundary.json", ["tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json", "--merge", "hierarchy", "--merge", "similarity", "--into", "linked", "--format", "canonical"]),
+        ("series.json", ["series", "demo", "--classification", "tests/fixtures/classes.json", "--snapshot", "one=tests/fixtures/series-one.json", "--snapshot", "two=tests/fixtures/series-two.json", "--snapshot", "three=tests/fixtures/series-three.json", "--format", "canonical"]),
         ("series-locks.json", [
-            "series", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock",
+            "series", "demo", "--classification", "tests/fixtures/vendor-classes.json", "--graph-format", "vendor-lock",
             "--snapshot", "c8184924634965e38c89420c61ef8f3c14a6e2ff=tests/fixtures/aoi-history/c8184924634965e38c89420c61ef8f3c14a6e2ff.json",
             "--snapshot", "37950ed9ecc10ee0d65dea57fa8223cbb711367c=tests/fixtures/aoi-history/37950ed9ecc10ee0d65dea57fa8223cbb711367c.json",
             "--snapshot", "bf753d89f797c534292b09bad631ed24d1a9af5a=tests/fixtures/aoi-history/bf753d89f797c534292b09bad631ed24d1a9af5a.json",
@@ -69,8 +69,8 @@ def cmd_regenerate(root: Path) -> int:
             "--snapshot", "44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143=tests/fixtures/aoi-history/44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143.json",
             "--format", "canonical",
         ]),
-        ("excluded.json", ["excluded", "tests/fixtures/excluded-graph.json", "tests/fixtures/excluded-relations.json", "audit", "--format", "canonical"]),
-        ("vendor-lock.json", ["tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock", "--format", "canonical"]),
+        ("excluded.json", ["excluded", "tests/fixtures/excluded-graph.json", "audit", "--classification", "tests/fixtures/excluded-relations.json", "--format", "canonical"]),
+        ("vendor-lock.json", ["tests/fixtures/vendor-lock.json", "demo", "--classification", "tests/fixtures/vendor-classes.json", "--graph-format", "vendor-lock", "--format", "canonical"]),
         ("impact.json", [
             "impact",
             "--lock", "myon-bioinformatics/Aoi=tests/fixtures/aoi-locks/aoi.json",
@@ -82,8 +82,8 @@ def cmd_regenerate(root: Path) -> int:
             "--lock", "myon-bioinformatics/SakAnalytics=tests/fixtures/aoi-locks/sakanalytics.json",
             "--format", "canonical",
         ]),
-        ("siblings-declared.json", ["tests/fixtures/siblings/aoi.py", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "aoi-siblings", "--format", "canonical"]),
-        ("siblings-imports.json", ["tests/fixtures/siblings/py-imports.json", "tests/fixtures/sibling-classes.json", "siblings", "--graph-format", "py-imports", "--format", "canonical"]),
+        ("siblings-declared.json", ["tests/fixtures/siblings/aoi.py", "siblings", "--classification", "tests/fixtures/sibling-classes.json", "--graph-format", "aoi-siblings", "--format", "canonical"]),
+        ("siblings-imports.json", ["tests/fixtures/siblings/py-imports.json", "siblings", "--classification", "tests/fixtures/sibling-classes.json", "--graph-format", "py-imports", "--format", "canonical"]),
         ("siblings-deps.json", [
             "deps",
             "--declared", "tests/fixtures/siblings/aoi.py",
@@ -108,7 +108,7 @@ def cmd_taxontoy_table(root: Path) -> int:
     table_path = root / "TaxOntOy/otl-relations.json"
     res = cli_args.run_command_bytes(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
-        "tests/fixtures/graph.json", str(table_path), "concepts", "--format", "canonical",
+        "tests/fixtures/graph.json", "concepts", "--classification", str(table_path), "--format", "canonical",
     ]), cwd=root)
     report = json.loads(res.stdout)
     assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table_path.read_bytes()).hexdigest()
@@ -124,7 +124,7 @@ def cmd_taxontoy_table(root: Path) -> int:
 
     neg = cli_args.run_command(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
-        "tests/fixtures/graph.json", str(table_path), "properties", "--format", "canonical",
+        "tests/fixtures/graph.json", "properties", "--classification", str(table_path), "--format", "canonical",
     ]), cwd=root, capture=True)
     if neg.returncode is None or neg.returncode == 0:
         raise SystemExit("properties was accepted as a profile")

@@ -72,11 +72,6 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(onto_path.ONTO_MARKER, MARKER)
         self.assertEqual(onto_path.ONTO_MODULES, (MODULE,))
 
-    def test_local_profile_text(self):
-        self.assertEqual(topontology._profile_text("audit"), "audit")
-        self.assertEqual(topontology._profile_text(Path("audit")), "audit")
-
-
 class OriginTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(sys, "path", sys.path.copy()))
@@ -195,15 +190,22 @@ class CliResolutionTests(unittest.TestCase):
         self.assertIn(topontology.__version__, completed.stdout)
         self.assertNotIn("Traceback", completed.stderr)
 
-    def test_classification_option_beats_the_middle_positional(self):
-        code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v3.json", "demo",
-            "--classification", "tests/fixtures/classes.json",
-        )
+    def test_classification_requires_the_explicit_option(self):
+        graph = "tests/fixtures/graph.json"
+        table = "tests/fixtures/classes.json"
+        code, out, err = run_cli(graph, "demo", "--classification", table)
         self.assertEqual(code, 0, err)
         body = json.loads(out)
-        self.assertEqual((ROOT / body["provenance"]["classification"]["path"]).resolve(), ROOT / "tests/fixtures/classes.json")
+        self.assertEqual((ROOT / body["provenance"]["classification"]["path"]).resolve(), ROOT / table)
         self.assertEqual(body["provenance"]["profile"], "demo")
+        for command in ([], ["series"], ["excluded"], ["properties"]):
+            args = command + ([] if command == ["series"] else [graph])
+            with self.subTest(command=command):
+                code, out, err = run_cli(*args, table, "demo")
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("unrecognized arguments", err)
+                self.assertNotIn("Traceback", err)
 
     def test_pythonpath_cannot_hide_the_resolved_onto(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -218,7 +220,7 @@ class CliResolutionTests(unittest.TestCase):
                 "    raise RuntimeError('WRONG_ONTO')\n",
             )
             code, out, err = run_cli(
-                "tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo",
+                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
                 env={"PYTHONPATH": str(fake), onto_path.ONTO_ENV: str(REAL_ONTO)},
             )
             self.assertEqual(code, 0, err)
@@ -247,7 +249,6 @@ class CliResolutionTests(unittest.TestCase):
                 ("--help", *onto),
                 ("impact", "--help", *onto),
                 ("deps", "--help", *onto),
-                ("tests/fixtures/graph.json", "tests/fixtures/classes.json", "demo", *onto),
                 (
                     "tests/fixtures/graph.json", "demo",
                     "--classification", "tests/fixtures/classes.json",

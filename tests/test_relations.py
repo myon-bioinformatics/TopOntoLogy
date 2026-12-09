@@ -85,7 +85,7 @@ class RelationTableTests(unittest.TestCase):
                 str(raised.exception),
                 "properties mixes reserved metadata with user-defined data",
             )
-            code, out, err = run_cli("tests/fixtures/graph.json", str(path), "properties")
+            code, out, err = run_cli("tests/fixtures/graph.json", "properties", "--classification", str(path))
             self.assertEqual(code, 1)
             self.assertEqual(err, "properties mixes reserved metadata with user-defined data\n")
             self.assertNotIn("Traceback", err)
@@ -107,13 +107,13 @@ class RelationTableTests(unittest.TestCase):
 
     def test_cli_rejects_properties_and_keeps_concepts(self):
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v2.json", "properties")
+            "tests/fixtures/graph.json", "properties", "--classification", "tests/fixtures/relations-v2.json")
         self.assertEqual(code, 1)
         self.assertEqual(err, "unknown profile: properties\n")
         self.assertNotIn("Traceback", err)
         self.assertEqual(out, "")
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v2.json", "concepts",
+            "tests/fixtures/graph.json", "concepts", "--classification", "tests/fixtures/relations-v2.json",
             "--format", "json")
         self.assertEqual(code, 0, err)
         body = json.loads(out)
@@ -122,27 +122,27 @@ class RelationTableTests(unittest.TestCase):
         self.assertEqual(len(body["collapsed_edges"]), 1)
         self.assertEqual(body["unclassified_edges"], 1)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v1.json", "concepts")
+            "tests/fixtures/graph.json", "concepts", "--classification", "tests/fixtures/relations-v1.json")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["classes"]["hierarchy"]["depth"], 2)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v1.json", "direction")
+            "tests/fixtures/graph.json", "direction", "--classification", "tests/fixtures/relations-v1.json")
         self.assertEqual(code, 1)
         self.assertEqual(err, "unknown profile: direction\n")
         self.assertNotIn("Traceback", err)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v1-properties.json", "properties")
+            "tests/fixtures/graph.json", "properties", "--classification", "tests/fixtures/relations-v1-properties.json")
         self.assertEqual(code, 0, err)
         body = json.loads(out)
         self.assertEqual(body["classes"]["hierarchy"]["depth"], 2)
         self.assertEqual(len(body["collapsed_edges"]), 1)
         self.assertEqual(body["classes"]["similarity"]["edges"], 1)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v1-properties.json", "concepts")
+            "tests/fixtures/graph.json", "concepts", "--classification", "tests/fixtures/relations-v1-properties.json")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["classes"]["hierarchy"]["depth"], 2)
         code, out, err = run_cli(
-            "tests/fixtures/graph.json", "tests/fixtures/relations-v3.json", "concepts")
+            "tests/fixtures/graph.json", "concepts", "--classification", "tests/fixtures/relations-v3.json")
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["classes"]["hierarchy"]["independent_cycles"], 1)
         self.assertEqual(json.loads(out)["classes"]["similarity"]["edges"], 1)
@@ -152,7 +152,7 @@ class RelationTableTests(unittest.TestCase):
                 "schema": UNKNOWN_SCHEMA,
                 "concepts": CONCEPTS,
             }), encoding="utf-8")
-            code, out, err = run_cli("tests/fixtures/graph.json", str(path), "concepts")
+            code, out, err = run_cli("tests/fixtures/graph.json", "concepts", "--classification", str(path))
             self.assertEqual(code, 1)
             self.assertEqual(err, f"unknown relation schema: {UNKNOWN_SCHEMA}\n")
             self.assertNotIn("Traceback", err)

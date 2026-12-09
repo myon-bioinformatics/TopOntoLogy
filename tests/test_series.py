@@ -190,7 +190,7 @@ class VendorLockTests(unittest.TestCase):
                 "files": [{"destination": "vendor/x.py", "repository": "example/repo", "source": 1}],
             }), encoding="utf-8")
             code, out, err = run_cli(
-                str(lock), "tests/fixtures/vendor-classes.json", "demo",
+                str(lock), "demo", "--classification", "tests/fixtures/vendor-classes.json",
                 "--graph-format", "vendor-lock")
             self.assertEqual(code, 1)
             self.assertIn("source must be a string", err)
@@ -201,7 +201,7 @@ class VendorLockTests(unittest.TestCase):
 class SeriesCliTests(unittest.TestCase):
     def test_series_matches_committed_output(self):
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "one=tests/fixtures/series-one.json",
             "--snapshot", "two=tests/fixtures/series-two.json",
             "--snapshot", "three=tests/fixtures/series-three.json",
@@ -216,7 +216,7 @@ class SeriesCliTests(unittest.TestCase):
         self.assertEqual(body["pairs"][0]["graph"]["delta"]["independent_cycles"], 0)
         self.assertEqual(body["pairs"][0]["graph"]["delta"]["weakly_connected_components"], 1)
         code, text, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "one=tests/fixtures/series-one.json",
             "--snapshot", "two=tests/fixtures/series-two.json",
             "--snapshot", "three=tests/fixtures/series-three.json",
@@ -230,7 +230,7 @@ class SeriesCliTests(unittest.TestCase):
 
     def test_args_override_env_and_whitespace_is_stripped(self):
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "  one = tests/fixtures/series-one.json  ",
             "--snapshot", "two=tests/fixtures/series-two.json",
             env={
@@ -252,14 +252,14 @@ class SeriesCliTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("pass the profile", err)
         self.assertNotIn("Traceback", err)
-        code, out, err = run_cli("series", "tests/fixtures/classes.json", "demo", env={
+        code, out, err = run_cli("series", "demo", "--classification", "tests/fixtures/classes.json", env={
             "TOPONTOLOGY_SNAPSHOTS": "one=tests/fixtures/series-one.json\ntwo=tests/fixtures/series-two.json",
         })
         self.assertEqual(code, 1)
         self.assertEqual(err, "series needs at least 2 snapshots\n")
         self.assertNotIn("Traceback", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "same=tests/fixtures/series-one.json",
             "--snapshot", "same=tests/fixtures/series-two.json",
         )
@@ -267,34 +267,34 @@ class SeriesCliTests(unittest.TestCase):
         self.assertEqual(err, "duplicate snapshot label: same\n")
         self.assertNotIn("Traceback", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "only=tests/fixtures/series-one.json",
         )
         self.assertEqual(code, 1)
         self.assertIn("at least 2 snapshots", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "broken",
             "--snapshot", "two=tests/fixtures/series-two.json",
         )
         self.assertEqual(code, 1)
         self.assertIn("LABEL=PATH", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "=tests/fixtures/series-one.json",
             "--snapshot", "two=tests/fixtures/series-two.json",
         )
         self.assertEqual(code, 1)
         self.assertIn("LABEL=PATH", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "one=",
             "--snapshot", "two=tests/fixtures/series-two.json",
         )
         self.assertEqual(code, 1)
         self.assertIn("LABEL=PATH", err)
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "   ",
             "--snapshot", "one=tests/fixtures/series-one.json",
             "--snapshot", "two=tests/fixtures/series-two.json",
@@ -303,7 +303,7 @@ class SeriesCliTests(unittest.TestCase):
         self.assertEqual([item["label"] for item in json.loads(out)["provenance"]["snapshots"]], ["one", "two"])
         # Whitespace-only --snapshot arguments must not fall back to the env var.
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "   ",
             env={
                 "TOPONTOLOGY_SNAPSHOTS": "one=tests/fixtures/series-one.json,two=tests/fixtures/series-two.json",
@@ -317,7 +317,7 @@ class SeriesCliTests(unittest.TestCase):
             topontology._resolve_snapshots(["   ", "\t"])
         self.assertIn("LABEL=PATH", str(raised.exception))
         code, out, err = run_cli(
-            "series", "tests/fixtures/classes.json", "demo",
+            "series", "demo", "--classification", "tests/fixtures/classes.json",
             "--snapshot", "one=tests/fixtures/series-one.json",
             "--snapshot", "two=tests/fixtures/series-two.json",
             "--cycle-limit", "-1",
@@ -327,7 +327,7 @@ class SeriesCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "series.json"
             code, out, err = run_cli(
-                "series", "tests/fixtures/classes.json", "demo",
+                "series", "demo", "--classification", "tests/fixtures/classes.json",
                 "--snapshot", "one=tests/fixtures/series-one.json",
                 "--snapshot", "two=tests/fixtures/series-two.json",
                 "-o", str(dest),
@@ -352,7 +352,7 @@ class SeriesCliTests(unittest.TestCase):
 
     def test_vendor_lock_cli_matches_committed_output(self):
         code, out, err = run_cli(
-            "tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo",
+            "tests/fixtures/vendor-lock.json", "demo", "--classification", "tests/fixtures/vendor-classes.json",
             "--graph-format", "vendor-lock", "--format", "canonical",
         )
         self.assertEqual(code, 0, err)
@@ -362,12 +362,12 @@ class SeriesCliTests(unittest.TestCase):
         self.assertEqual(body["classes"]["dependency"]["edges"], 2)
         self.assertEqual(body["classes"]["dependency"]["independent_cycles"], 0)
         code, out, err = run_cli(
-            "tests/fixtures/vendor-lock.json", "tests/fixtures/vendor-classes.json", "demo",
+            "tests/fixtures/vendor-lock.json", "demo", "--classification", "tests/fixtures/vendor-classes.json",
             "--graph-format", "vendor-lock",
             env={"TOPONTOLOGY_GRAPH": "tests/fixtures/graph.json"},
         )
         self.assertEqual(code, 0, err)
-        code, out, err = run_cli("tests/fixtures/classes.json", "tests/fixtures/vendor-classes.json", "demo",
+        code, out, err = run_cli("tests/fixtures/classes.json", "demo", "--classification", "tests/fixtures/vendor-classes.json",
                                  "--graph-format", "vendor-lock")
         self.assertEqual(code, 1)
         self.assertIn("unknown vendor-lock schema", err)
@@ -557,7 +557,7 @@ class AoiLockHistoryTests(unittest.TestCase):
             "vendor/web-ui-LICENSE",
             "vendor/web_ui.py",
         ])
-        args = ["series", "tests/fixtures/vendor-classes.json", "demo", "--graph-format", "vendor-lock", "--format", "canonical"]
+        args = ["series", "demo", "--classification", "tests/fixtures/vendor-classes.json", "--graph-format", "vendor-lock", "--format", "canonical"]
         for item in provenance["graphs"]:
             args.extend(["--snapshot", f"{item['commit']}=tests/fixtures/aoi-history/{item['fixture']}"])
         code, out, err = run_cli(*args)
