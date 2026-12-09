@@ -9,10 +9,10 @@ import topontology
 from test_series import load_mutant
 from test_topontology import ROOT, run_cli
 
-V1 = ROOT / "tests/fixtures/relations-v1.json"
-V1_PROPERTIES = ROOT / "tests/fixtures/relations-v1-properties.json"
-V2 = ROOT / "tests/fixtures/relations-v2.json"
-V3 = ROOT / "tests/fixtures/relations-v3.json"
+V1 = json.loads((ROOT / "tests/fixtures/relations-v1.json").read_text(encoding="utf-8"))
+V1_PROPERTIES = json.loads((ROOT / "tests/fixtures/relations-v1-properties.json").read_text(encoding="utf-8"))
+V2 = json.loads((ROOT / "tests/fixtures/relations-v2.json").read_text(encoding="utf-8"))
+V3 = json.loads((ROOT / "tests/fixtures/relations-v3.json").read_text(encoding="utf-8"))
 CONCEPTS = {"narrower": "hierarchy", "similarTo": "similarity"}
 UNKNOWN_SCHEMA = "taxontoy-relations/9"
 
@@ -21,37 +21,37 @@ class RelationTableTests(unittest.TestCase):
     def test_version_2_metadata_is_not_a_profile(self):
         # Shape of TaxOntOy otl-relations.json at the pinned /2 table: profiles
         # sit beside direction, excluded, and properties.
-        self.assertEqual(topontology._load_classes(V2, "concepts"), CONCEPTS)
-        self.assertEqual(topontology._load_classes(V2, "audit"), {"dependsOn": "dependency"})
-        self.assertEqual(topontology._load_classes(V2, "cases"), {"candidate": "hypothesis"})
+        self.assertEqual(topontology._classes_for_profile(V2, "concepts"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V2, "audit"), {"dependsOn": "dependency"})
+        self.assertEqual(topontology._classes_for_profile(V2, "cases"), {"candidate": "hypothesis"})
         for name in ("properties", "direction", "excluded", "schema"):
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(V2, name)
+                topontology._classes_for_profile(V2, name)
             self.assertEqual(str(raised.exception), f"unknown profile: {name}")
 
     def test_version_3_profiles_load(self):
-        self.assertEqual(topontology._load_classes(V3, "concepts"), CONCEPTS)
-        self.assertEqual(topontology._load_classes(V3, "audit"), {"dependsOn": "dependency"})
-        self.assertEqual(topontology._load_classes(V3, "cases"), {"candidate": "hypothesis"})
+        self.assertEqual(topontology._classes_for_profile(V3, "concepts"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V3, "audit"), {"dependsOn": "dependency"})
+        self.assertEqual(topontology._classes_for_profile(V3, "cases"), {"candidate": "hypothesis"})
         for name in ("properties", "direction", "excluded", "schema"):
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(V3, name)
+                topontology._classes_for_profile(V3, name)
             self.assertEqual(str(raised.exception), f"unknown profile: {name}")
 
     def test_version_1_profiles_still_load(self):
-        self.assertEqual(topontology._load_classes(V1, "concepts"), CONCEPTS)
-        self.assertEqual(topontology._load_classes(V1, "audit"), {"dependsOn": "dependency"})
+        self.assertEqual(topontology._classes_for_profile(V1, "concepts"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V1, "audit"), {"dependsOn": "dependency"})
         for name in ("direction", "excluded", "schema", "properties"):
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(V1, name)
+                topontology._classes_for_profile(V1, name)
             self.assertEqual(str(raised.exception), f"unknown profile: {name}")
 
     def test_version_1_properties_string_map_is_a_profile(self):
         # A flat relation-to-class map is user data. Reserving the key must
         # not hide it. Declaration objects stay metadata.
-        self.assertEqual(set(json.loads(V1_PROPERTIES.read_text(encoding="utf-8"))["properties"]), set(CONCEPTS))
-        self.assertEqual(topontology._load_classes(V1_PROPERTIES, "concepts"), CONCEPTS)
-        self.assertEqual(topontology._load_classes(V1_PROPERTIES, "properties"), CONCEPTS)
+        self.assertEqual(set(V1_PROPERTIES["properties"]), set(CONCEPTS))
+        self.assertEqual(topontology._classes_for_profile(V1_PROPERTIES, "concepts"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V1_PROPERTIES, "properties"), CONCEPTS)
 
     def test_unknown_relation_schema_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -62,11 +62,11 @@ class RelationTableTests(unittest.TestCase):
             }), encoding="utf-8")
             for name in ("concepts", "properties"):
                 with self.assertRaises(ValueError) as raised:
-                    topontology._load_classes(path, name)
+                    topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), name)
                 self.assertEqual(str(raised.exception), f"unknown relation schema: {UNKNOWN_SCHEMA}")
             other = Path(tmp) / "other.json"
             other.write_text(json.dumps({"schema": "other", "demo": CONCEPTS}), encoding="utf-8")
-            self.assertEqual(topontology._load_classes(other, "demo"), CONCEPTS)
+            self.assertEqual(topontology._classes_for_profile(json.loads(other.read_text(encoding="utf-8")), "demo"), CONCEPTS)
 
     def test_mixed_properties_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -80,7 +80,7 @@ class RelationTableTests(unittest.TestCase):
                 },
             }), encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(path, "properties")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
             self.assertEqual(
                 str(raised.exception),
                 "properties mixes reserved metadata with user-defined data",
@@ -103,7 +103,7 @@ class RelationTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "table.json"
             path.write_text(json.dumps({"properties": CONCEPTS}), encoding="utf-8")
-            self.assertEqual(topontology._load_classes(path, "properties"), CONCEPTS)
+            self.assertEqual(topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties"), CONCEPTS)
 
     def test_cli_rejects_properties_and_keeps_concepts(self):
         code, out, err = run_cli(
@@ -166,13 +166,13 @@ class PropertiesMutationTests(unittest.TestCase):
             "if not isinstance(found, dict):",
         )
         with self.assertRaises(ValueError):
-            topontology._load_classes(V2, "properties")
-        leaked = mutant._load_classes(V2, "properties")
+            topontology._classes_for_profile(V2, "properties")
+        leaked = mutant._classes_for_profile(V2, "properties")
         self.assertEqual(set(leaked), {"classes", "relations"})
         self.assertIn("hierarchy", leaked["classes"])
         self.assertNotIn("narrower", leaked)
-        self.assertEqual(mutant._load_classes(V2, "direction")["narrower"], "forward")
-        self.assertEqual(mutant._load_classes(V1, "concepts"), CONCEPTS)
+        self.assertEqual(mutant._classes_for_profile(V2, "direction")["narrower"], "forward")
+        self.assertEqual(mutant._classes_for_profile(V1, "concepts"), CONCEPTS)
 
     def test_unreserved_version_1_properties_is_killed(self):
         mutant = load_mutant(
@@ -187,10 +187,10 @@ class PropertiesMutationTests(unittest.TestCase):
                 "properties": {"classes": {"hierarchy": {"acyclic": {}}}},
             }), encoding="utf-8")
             with self.assertRaises(ValueError):
-                topontology._load_classes(path, "properties")
-            leaked = mutant._load_classes(path, "properties")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
+            leaked = mutant._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "properties")
         self.assertIn("classes", leaked)
-        self.assertEqual(topontology._load_classes(V1_PROPERTIES, "properties"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V1_PROPERTIES, "properties"), CONCEPTS)
 
     def test_accepting_an_unknown_relation_schema_is_killed(self):
         mutant = load_mutant(
@@ -204,9 +204,9 @@ class PropertiesMutationTests(unittest.TestCase):
                 "concepts": CONCEPTS,
             }), encoding="utf-8")
             with self.assertRaises(ValueError) as raised:
-                topontology._load_classes(path, "concepts")
+                topontology._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "concepts")
             self.assertIn(UNKNOWN_SCHEMA, str(raised.exception))
-            self.assertEqual(mutant._load_classes(path, "concepts"), CONCEPTS)
+            self.assertEqual(mutant._classes_for_profile(json.loads(path.read_text(encoding="utf-8")), "concepts"), CONCEPTS)
 
     def test_treating_a_string_acyclic_as_a_declaration_is_killed(self):
         mutant = load_mutant(
@@ -222,10 +222,10 @@ class PropertiesMutationTests(unittest.TestCase):
             '        if role == "profile":\n            return found\n',
             '        if role == "metadata":\n            return found\n',
         )
-        self.assertEqual(topontology._load_classes(V1_PROPERTIES, "properties"), CONCEPTS)
+        self.assertEqual(topontology._classes_for_profile(V1_PROPERTIES, "properties"), CONCEPTS)
         with self.assertRaises(ValueError):
-            mutant._load_classes(V1_PROPERTIES, "properties")
-        self.assertIn("classes", mutant._load_classes(V2, "properties"))
+            mutant._classes_for_profile(V1_PROPERTIES, "properties")
+        self.assertIn("classes", mutant._classes_for_profile(V2, "properties"))
 
 
 if __name__ == "__main__":
