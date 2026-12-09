@@ -22,6 +22,7 @@ class VendorLock(unittest.TestCase):
             "tests/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
             "topolib/onto_path.py": ("myon-bioinformatics/ONTO", "ontolib/onto_path.py"),
             "topolib/ONTO-LICENSE": ("myon-bioinformatics/ONTO", "LICENSE"),
+            "formal/lean-toolchain": (fleet.PARENT, "tests/fixtures/lean/lean-toolchain"),
         })
 
 
