@@ -45,6 +45,22 @@ REAL_ONTO = _real_root("ONTO")
 REAL_TAX = _real_root("TaxOntOy")
 REAL_OTL = _real_root("OnTautoLogy")
 
+# The graph adapter now delegates to ONTO through OTL's own pinned package.
+OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/knowledgegraph.py"
+OTL_GRAPH_SOURCES = (
+    "tautolib/__init__.py", onto_path.OTL_MARKER,
+    "ontautology_shared/__init__.py", "ontautology_shared/_onto/__init__.py",
+    OTL_GRAPH_PROVIDER,
+)
+
+
+def copy_otl_graph_sources(destination):
+    """Stage the complete graph import boundary from the same real OTL checkout."""
+    for name in OTL_GRAPH_SOURCES:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REAL_OTL / name, target)
+
 
 def _touch(path, text="marker\n"):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,8 +126,7 @@ class CliResolutionTests(unittest.TestCase):
             table = tax / TABLE
             shutil.copy(REAL_TAX / TABLE, table)
             otl = root / "OnTautoLogy"
-            otl.mkdir()
-            shutil.copytree(REAL_OTL / "tautolib", otl / "tautolib", ignore=shutil.ignore_patterns("__pycache__"))
+            copy_otl_graph_sources(otl)
             shutil.copytree(ROOT / "topolib", project / "topolib", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(ROOT / "topontology.py", project / "topontology.py")
             graph = ROOT / "tests/fixtures/graph.json"

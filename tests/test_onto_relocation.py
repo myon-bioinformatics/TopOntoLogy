@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_paths import REAL_ONTO, REAL_OTL
+from test_paths import REAL_ONTO, OTL_GRAPH_PROVIDER, copy_otl_graph_sources
 from test_topontology import ROOT
 
 from topolib import load_cli_args
@@ -30,10 +30,7 @@ class OntoRelocationTests(unittest.TestCase):
                 dest = stage / "ONTO/ontolib" / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REAL_ONTO / "ontolib" / name, dest)
-            for name in ("__init__.py", "ontautology_graphs.py"):
-                dest = stage / "OnTautoLogy/tautolib" / name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(REAL_OTL / "tautolib" / name, dest)
+            copy_otl_graph_sources(stage / "OnTautoLogy")
             shutil.copyfile(REAL_ONTO / "onto.py", stage / "ONTO/onto.py")
             legacy = ["ONTO/" + name for name in ("knowledgegraph.py", "ontology.py", "typed_graph.py")]
             # Legacy files exist only in the test baseline. Never ship them.
@@ -79,13 +76,15 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(report["status"], "pass", report)
             self.assertTrue(report["candidate_attempted"])
             self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
-            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], 7)
+            moved_paths = sum(name != destination for name, destination in relocated.items())
+            self.assertEqual(moved_paths, 10)
+            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], moved_paths)
 
             # Rename an internal function and its real call site together. Public
             # CLI arguments, the provider contracts and canonical JSON stay fixed.
             original_cli = (stage / "topontology.py").read_bytes()
             options = {"python_renames": {"topontology.py": {"_load_graph_api": "_probe_graph_api"}}}
-            for trial_layout, moved in ((clean, 0), (relocated, 7)):
+            for trial_layout, moved in ((clean, 0), (relocated, moved_paths)):
                 with self.subTest(relative_paths_changed=moved):
                     renamed = xprobe.relocation_probe(stage, trial_layout, observe=observe, **options)
                     self.assertEqual(renamed["status"], "pass", renamed)
@@ -146,6 +145,12 @@ class OntoRelocationTests(unittest.TestCase):
 
             result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
+            self.assertEqual(result["status"], "deletion_failed", result)
+            # OTL's ONTO kernel is a genuine transitive import dependency, not
+            # a substitute for the separate ONTO checkout above.
+            result = xprobe.relocation_probe(stage, clean, observe=observe,
+                                      delete_files=["OnTautoLogy/" + OTL_GRAPH_PROVIDER])
+            self.assertTrue(result["candidate_attempted"], result)
             self.assertEqual(result["status"], "deletion_failed", result)
             resolver = stage / "topolib/onto_path.py"
             original = resolver.read_text(encoding="utf-8")
