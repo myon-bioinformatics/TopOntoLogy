@@ -147,7 +147,7 @@ jobs:
     permissions:
       contents: write
     with:
-      node-version: "26"
+      node-version: "26.15.0"
       junit-report: true
       check: uv run --no-project --with pytest==9.1.1 python -S scripts/ci_checks.py follow-main-check --junitxml="$RUNNER_TEMP/follow-main-junit.xml"
 
