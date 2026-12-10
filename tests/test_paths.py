@@ -105,6 +105,8 @@ class CliResolutionTests(unittest.TestCase):
             (onto / "ontolib").mkdir()
             shutil.copy(REAL_ONTO / "ontolib/__init__.py", onto / "ontolib/__init__.py")
             shutil.copy(REAL_ONTO / MARKER, onto / MARKER)
+            shutil.copy(REAL_ONTO / "onto.py", onto / "onto.py")
+            shutil.copy(REAL_ONTO / "ontolib/graph_algorithms.py", onto / "ontolib/graph_algorithms.py")
             table = tax / TABLE
             shutil.copy(REAL_TAX / TABLE, table)
             otl = root / "OnTautoLogy"
