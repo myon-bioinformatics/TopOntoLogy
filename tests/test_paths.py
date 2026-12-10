@@ -45,21 +45,16 @@ REAL_ONTO = _real_root("ONTO")
 REAL_TAX = _real_root("TaxOntOy")
 REAL_OTL = _real_root("OnTautoLogy")
 
-# The graph adapter now delegates to ONTO through OTL's own pinned package.
+# Stage the provider's package boundary, not a second list of its internal imports.
 OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/knowledgegraph.py"
-OTL_GRAPH_SOURCES = (
-    "tautolib/__init__.py", onto_path.OTL_MARKER,
-    "ontautology_shared/__init__.py", "ontautology_shared/_onto/__init__.py",
-    OTL_GRAPH_PROVIDER,
-)
+OTL_CONDITIONS_PROVIDER = "ontautology_shared/pyth_conditions.py"
 
 
 def copy_otl_graph_sources(destination):
-    """Stage the complete graph import boundary from the same real OTL checkout."""
-    for name in OTL_GRAPH_SOURCES:
-        target = destination / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REAL_OTL / name, target)
+    """Stage OTL's actual packages, including their pinned shared providers."""
+    for name in ("tautolib", "ontautology_shared"):
+        shutil.copytree(REAL_OTL / name, destination / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
 
 
 def _touch(path, text="marker\n"):

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_paths import REAL_ONTO, OTL_GRAPH_PROVIDER, copy_otl_graph_sources
+from test_paths import REAL_ONTO, OTL_GRAPH_PROVIDER, OTL_CONDITIONS_PROVIDER, copy_otl_graph_sources
 from test_topontology import ROOT
 
 from topolib import load_cli_args
@@ -76,8 +76,7 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(report["status"], "pass", report)
             self.assertTrue(report["candidate_attempted"])
             self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
-            moved_paths = sum(name != destination for name, destination in relocated.items())
-            self.assertEqual(moved_paths, 10)
+            moved_paths = sum(name.startswith(("ONTO/", "OnTautoLogy/")) for name in clean)
             self.assertEqual(report["mutation_plan"]["relative_paths_changed"], moved_paths)
 
             # Rename an internal function and its real call site together. Public
@@ -148,10 +147,12 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(result["status"], "deletion_failed", result)
             # OTL's ONTO kernel is a genuine transitive import dependency, not
             # a substitute for the separate ONTO checkout above.
-            result = xprobe.relocation_probe(stage, clean, observe=observe,
-                                      delete_files=["OnTautoLogy/" + OTL_GRAPH_PROVIDER])
-            self.assertTrue(result["candidate_attempted"], result)
-            self.assertEqual(result["status"], "deletion_failed", result)
+            for provider in (OTL_GRAPH_PROVIDER, OTL_CONDITIONS_PROVIDER):
+                with self.subTest(provider=provider):
+                    result = xprobe.relocation_probe(stage, clean, observe=observe,
+                                                    delete_files=["OnTautoLogy/" + provider])
+                    self.assertTrue(result["candidate_attempted"], result)
+                    self.assertEqual(result["status"], "deletion_failed", result)
             resolver = stage / "topolib/onto_path.py"
             original = resolver.read_text(encoding="utf-8")
             mutant = original.replace('ONTO_MARKER = "ontolib/knowledgegraph.py"',
