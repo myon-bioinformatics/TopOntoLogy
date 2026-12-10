@@ -18,12 +18,15 @@ def _load_graph_api():
     """Import ONTO's graph helpers. A missing name is one line on the CLI."""
     try:
         from ontolib.knowledgegraph import graph_mermaid, relation_cycles, topological_order
-    except ImportError as error:
+        from onto import Graph
+        from ontolib.graph_algorithms import degree_counts, weakly_connected_components, dag_longest_paths
+        onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
+    except (ImportError, onto_path.RootError) as error:
         if __name__ == "__main__":
             print(error, file=sys.stderr)
             raise SystemExit(1) from None
         raise
-    return graph_mermaid, relation_cycles, topological_order
+    return graph_mermaid, relation_cycles, topological_order, Graph, degree_counts, weakly_connected_components, dag_longest_paths
 
 
 def _boot():
@@ -49,7 +52,8 @@ def _boot():
     return _load_graph_api()
 
 
-graph_mermaid, relation_cycles, topological_order = _boot()
+(graph_mermaid, relation_cycles, topological_order, Graph, degree_counts,
+ weakly_connected_components, dag_longest_paths) = _boot()
 
 
 def _load_otl_api():
@@ -217,47 +221,54 @@ def _mermaid_names(nodes, labels, terms):
     }
 
 
-def _degrees(edges):
-    nodes = set()
-    inbound, outbound = defaultdict(int), defaultdict(int)
-    for edge in edges:
+def _structure_metrics(edges):
+    """Adapt raw edge rows to ONTO's typed graph; preserve each occurrence.
+
+    Opaque string IDs retain original JSON node values, and a unique
+    predicate per edge row prevents Graph.link from folding exact duplicates.
+    The original edge rows remain authoritative for labels and cycle witnesses.
+    """
+    graph, index = Graph(), {}
+    for i, edge in enumerate(edges):
         source, target = _ends(edge)
-        nodes.update((source, target))
-        outbound[source] += 1
-        inbound[target] += 1
-    if not nodes:
-        return {"max_in": 0, "max_out": 0, "max_total": 0, "sources": 0, "sinks": 0}
-    max_in = max(inbound[node] for node in nodes)
-    max_out = max(outbound[node] for node in nodes)
-    max_total = max(inbound[node] + outbound[node] for node in nodes)
-    sources = sum(1 for node in nodes if outbound[node] and not inbound[node])
-    sinks = sum(1 for node in nodes if inbound[node] and not outbound[node])
-    return {"max_in": max_in, "max_out": max_out, "max_total": max_total,
-            "sources": sources, "sinks": sinks}
+        for node in (source, target):
+            if node not in index:
+                index[node] = str(len(index))
+                graph.add(index[node], "Node")
+        graph.link(index[source], str(i), index[target])
+    degrees = degree_counts(graph)
+    components = weakly_connected_components(graph)
+    sizes = {token: len(group) for group in components for token in group}
+    cycle = None
+    try:
+        distances = dag_longest_paths(graph)["distance"]
+        depth = {node: int(distances[token]) for node, token in index.items()}
+    except CycleError:
+        # Retain ONTO's existing stable witness contract, including typed IDs.
+        witness = topological_order(_tagged_edges(edges))["cycle"]
+        cycle = _canonical_cycle(_untag_path(witness))
+        depth = None
+    return {
+        "degrees": {node: degrees[token] for node, token in index.items()},
+        "component_sizes": {node: sizes[token] for node, token in index.items()},
+        "components": sorted(map(len, components), reverse=True),
+        "multiple_sources": sorted((node for node, token in index.items()
+                                    if len(set(graph.inc(token))) > 1), key=node_sort_key),
+        "depths": depth,
+        "cycle": cycle,
+    }
 
 
-def _weakly_connected_components(edges):
-    adjacent = defaultdict(set)
-    for edge in edges:
-        source, target = _ends(edge)
-        adjacent[source].add(target)
-        adjacent[target].add(source)
-    remaining = set(adjacent)
-    sizes = []
-    while remaining:
-        start = min(remaining, key=node_sort_key)
-        stack, seen = [start], {start}
-        remaining.remove(start)
-        while stack:
-            node = stack.pop()
-            for neighbour in adjacent[node]:
-                if neighbour in remaining:
-                    remaining.remove(neighbour)
-                    seen.add(neighbour)
-                    stack.append(neighbour)
-        sizes.append(len(seen))
-    sizes.sort(reverse=True)
-    return {"count": len(sizes), "sizes": sizes}
+def _degree_summary(degrees):
+    """Only the presentation-level aggregation; ONTO owns degree counting."""
+    return {
+        "max_in": max((row["in"] for row in degrees.values()), default=0),
+        "max_out": max((row["out"] for row in degrees.values()), default=0),
+        "max_total": max((row["total"] for row in degrees.values()), default=0),
+        "sources": sum(bool(row["out"] and not row["in"]) for row in degrees.values()),
+        "sinks": sum(bool(row["in"] and not row["out"]) for row in degrees.values()),
+    }
+
 
 
 def _canonical_cycle(cycle):
@@ -271,62 +282,10 @@ def _canonical_cycle(cycle):
     return best + [best[0]] if closed else best
 
 
-def _node_depth_map(edges):
-    """Longest-path distance of each incident node, or a cycle when the class is not a DAG.
-
-    ``topological_order`` is ONTO's graphlib.TopologicalSorter check. The returned cycle is
-    rotated to a stable start so the same edges do not change the document.
-    """
-    if not edges:
-        return {}, None
-    found = topological_order(_tagged_edges(edges))
-    if found["cycle"]:
-        return None, _canonical_cycle(_untag_path(found["cycle"]))
-    outgoing = defaultdict(list)
-    for edge in edges:
-        source, target = _ends(edge)
-        outgoing[source].append(target)
-    order = _untag_path(found["order"])
-    dist = {node: 0 for node in order}
-    for node in order:
-        for target in outgoing[node]:
-            dist[target] = max(dist[target], dist[node] + 1)
-    return dist, None
 
 
-def _depth(edges):
-    """Longest directed path length in edges, or null when TopologicalSorter finds a cycle."""
-    if not edges:
-        return {"depth": 0, "cycle": None}
-    dist, cycle = _node_depth_map(edges)
-    if cycle is not None:
-        return {"depth": None, "cycle": cycle}
-    return {"depth": max(dist.values()), "cycle": None}
 
 
-def _component_size_by_node(edges):
-    adjacent = defaultdict(set)
-    for edge in edges:
-        source, target = _ends(edge)
-        adjacent[source].add(target)
-        adjacent[target].add(source)
-    remaining = set(adjacent)
-    sizes = {}
-    while remaining:
-        start = min(remaining, key=node_sort_key)
-        stack, seen = [start], {start}
-        remaining.remove(start)
-        while stack:
-            node = stack.pop()
-            for neighbour in adjacent[node]:
-                if neighbour in remaining:
-                    remaining.remove(neighbour)
-                    seen.add(neighbour)
-                    stack.append(neighbour)
-        size = len(seen)
-        for node in seen:
-            sizes[node] = size
-    return sizes
 
 
 def _otl_edge(edge):
@@ -487,34 +446,25 @@ def _pin_lag_rows(edges):
 
 
 def _class_metrics(edges, cycle_limit):
-    incoming = defaultdict(set)
-    nodes = set()
-    for edge in edges:
-        source, target = _ends(edge)
-        nodes.update((source, target))
-        incoming[target].add(source)
-    depth = _depth(edges)
-    components = _weakly_connected_components(edges)
-    edge_count = len(edges)
-    node_count = len(nodes)
+    structure = _structure_metrics(edges)
+    degrees = structure["degrees"]
+    sizes = structure["components"]
+    depths = structure["depths"]
+    edge_count, node_count = len(edges), len(degrees)
     return {
         "edges": edge_count,
         "incident_nodes": node_count,
-        "multiple_sources": sorted(
-            (node for node in incoming if len(incoming[node]) > 1),
-            key=node_sort_key,
-        ),
+        "multiple_sources": structure["multiple_sources"],
         "sample_cycles": [
             _untag_path(cycle) for cycle in relation_cycles(_tagged_edges(edges), limit=cycle_limit)
         ],
-        "degree": _degrees(edges),
-        "weakly_connected_components": components,
-        "independent_cycles": edge_count - node_count + components["count"],
-        "depth": depth["depth"],
-        "order_cycle": depth["cycle"],
+        "degree": _degree_summary(degrees),
+        "weakly_connected_components": {"count": len(sizes), "sizes": sizes},
+        "independent_cycles": edge_count - node_count + len(sizes),
+        "depth": max(depths.values(), default=0) if depths is not None else None,
+        "order_cycle": structure["cycle"],
         "cycle_basis": _cycle_basis_report(edges),
     }
-
 
 def summarize(graph, classes, *, cycle_limit=DEFAULT_CYCLE_LIMIT, directions=None):
     kept, pairs = _collapse_edges(graph["edges"], directions or {})
@@ -695,29 +645,21 @@ def _not_applicable(reason):
 
 
 def _node_scope(edges):
-    """Degree, weak-component size, and depth of each incident node."""
-    inbound, outbound = defaultdict(int), defaultdict(int)
-    nodes = set()
-    for edge in edges:
-        source, target = _ends(edge)
-        nodes.update((source, target))
-        outbound[source] += 1
-        inbound[target] += 1
-    ordered = sorted(nodes, key=node_sort_key)
-    component_size = _component_size_by_node(edges)
-    depths, _cycle = _node_depth_map(edges)
+    """Domain-level bands from the shared graph operations, not local traversals."""
+    structure = _structure_metrics(edges)
+    degrees, depths = structure["degrees"], structure["depths"]
+    ordered = sorted(degrees, key=node_sort_key)
     metrics = {
-        "in_degree": _sigma_bands([(node, inbound[node]) for node in ordered]),
-        "out_degree": _sigma_bands([(node, outbound[node]) for node in ordered]),
-        "total_degree": _sigma_bands([(node, inbound[node] + outbound[node]) for node in ordered]),
-        "component_size": _sigma_bands([(node, component_size[node]) for node in ordered]),
+        "in_degree": _sigma_bands([(node, degrees[node]["in"]) for node in ordered]),
+        "out_degree": _sigma_bands([(node, degrees[node]["out"]) for node in ordered]),
+        "total_degree": _sigma_bands([(node, degrees[node]["total"]) for node in ordered]),
+        "component_size": _sigma_bands([(node, structure["component_sizes"][node]) for node in ordered]),
     }
     if depths is None:
         metrics["depth"] = _not_applicable("cycle")
     else:
         metrics["depth"] = _sigma_bands([(node, depths[node]) for node in ordered])
     return {"nodes": metrics}
-
 
 def _across_classes(class_metrics):
     names = sorted(class_metrics)

@@ -103,6 +103,28 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(similarity["degree"]["sources"], 0)
         self.assertEqual(similarity["degree"]["sinks"], 0)
 
+    def test_structure_provider_preserves_duplicate_rows_and_mixed_ids(self):
+        edges = [
+            {"source": 1, "target": "1", "relation": "r"},
+            {"source": 1, "target": "1", "relation": "r"},
+            {"source": "1", "target": "tail", "relation": "r"},
+            {"source": "x", "target": "y", "relation": "r"},
+        ]
+        original = [dict(edge) for edge in edges]
+        result = topontology._structure_metrics(edges)
+        self.assertEqual(result["degrees"][1], {"in": 0, "out": 2, "total": 2})
+        self.assertEqual(result["degrees"]["1"], {"in": 2, "out": 1, "total": 3})
+        self.assertEqual(result["components"], [3, 2])
+        self.assertEqual(result["component_sizes"]["tail"], 3)
+        self.assertEqual(result["depths"], {1: 0, "1": 1, "tail": 2, "x": 0, "y": 1})
+        self.assertIsNone(result["cycle"])
+        self.assertEqual(edges, original)
+        edges.append({"source": "tail", "target": 1, "relation": "r"})
+        result = topontology._structure_metrics(edges)
+        self.assertIsNone(result["depths"])
+        self.assertIsNotNone(result["cycle"])
+        self.assertEqual(result["cycle"][0], result["cycle"][-1])
+
     def test_independent_cycles_match_the_hand_count(self):
         # hierarchy is A→B, B→C, A→C: one undirected triangle, no directed cycle.
         # E=3, V=3, C=1, so E-V+C=1 while depth stays 2.

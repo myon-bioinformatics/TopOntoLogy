@@ -26,7 +26,7 @@ class OntoRelocationTests(unittest.TestCase):
                 dest = stage / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, dest)
-            for name in ("__init__.py", "knowledgegraph.py", "ontology.py"):
+            for name in ("__init__.py", "knowledgegraph.py", "ontology.py", "graph_algorithms.py"):
                 dest = stage / "ONTO/ontolib" / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REAL_ONTO / "ontolib" / name, dest)
@@ -79,13 +79,13 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(report["status"], "pass", report)
             self.assertTrue(report["candidate_attempted"])
             self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
-            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], 6)
+            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], 7)
 
             # Rename an internal function and its real call site together. Public
             # CLI arguments, the provider contracts and canonical JSON stay fixed.
             original_cli = (stage / "topontology.py").read_bytes()
             options = {"python_renames": {"topontology.py": {"_load_graph_api": "_probe_graph_api"}}}
-            for trial_layout, moved in ((clean, 0), (relocated, 6)):
+            for trial_layout, moved in ((clean, 0), (relocated, 7)):
                 with self.subTest(relative_paths_changed=moved):
                     renamed = xprobe.relocation_probe(stage, trial_layout, observe=observe, **options)
                     self.assertEqual(renamed["status"], "pass", renamed)
