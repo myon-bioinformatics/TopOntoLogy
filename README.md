@@ -298,3 +298,35 @@ import のモジュール名は、次の順でパスへ対応します。
 この範囲では、DRAgoWing は `pythdragoras/core`（`propositions`）と `queryu/ask`（`ask`）が宣言と一致し、`pythdragoras` 自体の import は無く、`aoi` と `aoi_paths` は宣言に無い `.` です。QueRyu は `blueprobe` が一致し、`blueprobe/npb` はこのファイルには無く、`ask` は QueRyu 自身の `queryu/ask` で宣言には入っていません。`blueprobe`・`nagoyaction`・`pythdragoras`・`sakanalytics` はソースを渡していないので `not_scanned` です。
 
 ONTO `89e23ddadb47f04bb10318a2232f2be554c6651f` の `knowledgegraph.py` は、閉路とトポロジカル順と Mermaid だけで、辺集合の差は返しません。差の計算はこのツールの中に置いてあります。
+
+### グラフ X-ray の到達可能性比較
+
+既存の ONTO checkout を使う再現実験（標準ライブラリのみ、既存の CCCC vendor を再利用）:
+
+```sh
+python -S -B scripts/graph_xray_experiment.py --steps 6 12 64 --repeats 7
+```
+
+SSIS の `compare_waveforms()` と SakAnalytics の割合・対応標本集計も使う場合は、
+それぞれの checkout を PYTHONPATH に明示して `--sibling-metrics` を付ける。
+出力は環境、ケース別、ステップ別集計の JSONL。欠損した任意プロバイダーは
+明示指定時にエラーとなり、通常の CI に新たな checkout は不要。
+
+正解は ONTO `Graph.traverse()` による発信源別の到達先の増減であり、任意の辺変更
+やエネルギー異常そのものとは異なる。総量波形、既存の合算エネルギー比検出器、
+発信源別の波形到達集合、同じ深さ制限の厳密探索を比較する。
+総量は減衰率の累乗になり、到達情報を含まない。深さ制限、丸めによる消失、
+到達遅延、迂回路、増加のみ、発信源入れ替え、閉路、方向、無関係な辺変更、空グラフを含める。
+合算検出器の hotspot は到達性の誤検出でもエネルギー異常としては有効なことがある。
+
+容量は設定・発信源・両側のスナップショットを含む UTF-8 JSON と CCCC の CCZ
+（ヘッダー込み）を比較し、SHA-256 と長さを照合して完全復元を確認する。
+処理時間はグラフ構築から比較までの反復中央値・最小・最大、および既に
+復号済みのスナップショット比較、別計測の CCZ 書き込み・検証付き復元。
+合算検出器には公開済みキャッシュ比較 API がないため、その時間は null。
+圧縮された結果は元のグラフの可逆表現ではなく、到達集合などの比較用表現である。
+固定の合成コーパスの結果であり、実運用の速度や検出率を保証しない。
+
+既存の pytest/coverage ジョブでは、3反復の計測値と件数・容量を
+`GRAPH_XRAY_EVIDENCE` としてログに出す。速度の合否判定には使わない。
+coverage 計測中の時間と、明示実行した計測時間は区別する。
