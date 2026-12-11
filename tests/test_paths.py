@@ -46,7 +46,7 @@ REAL_TAX = _real_root("TaxOntOy")
 REAL_OTL = _real_root("OnTautoLogy")
 
 # Stage the provider's package boundary, not a second list of its internal imports.
-OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/knowledgegraph.py"
+OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/graph_algorithms.py"
 OTL_CONDITIONS_PROVIDER = "ontautology_shared/pyth_conditions.py"
 
 
@@ -88,6 +88,13 @@ class OriginTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "path", sys.path.copy()))
         self.enterContext(patch.dict(sys.modules))
         self.enterContext(patch.dict(onto_path.RESOLVED))
+
+    def test_cycle_and_order_use_canonical_provider(self):
+        from ontolib import graph_algorithms, knowledgegraph
+        self.assertIs(topontology.relation_cycles, graph_algorithms.relation_cycles)
+        self.assertIs(topontology.topological_order, graph_algorithms.topological_order)
+        self.assertFalse(hasattr(knowledgegraph, "relation_cycles"))
+        self.assertFalse(hasattr(knowledgegraph, "topological_order"))
 
     def test_nested_otl_module_origin_must_match_checkout(self):
         name = "tautolib.ontautology_graphs"
@@ -223,9 +230,11 @@ class CliResolutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "fake"
             fake.mkdir()
-            _touch(fake / MARKER, 
+            _touch(fake / MARKER,
                 "def graph_mermaid(*_a, **_k):\n"
-                "    raise RuntimeError('WRONG_ONTO')\n"
+                "    raise RuntimeError('WRONG_ONTO')\n",
+            )
+            _touch(fake / "ontolib/graph_algorithms.py",
                 "def relation_cycles(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n"
                 "def topological_order(*_a, **_k):\n"

@@ -145,6 +145,9 @@ class OntoRelocationTests(unittest.TestCase):
             result = xprobe.relocation_probe(stage, layout, observe=observe,
                                       delete_files=["ONTO/ontolib/knowledgegraph.py"])
             self.assertEqual(result["status"], "deletion_failed", result)
+            result = xprobe.relocation_probe(stage, clean, observe=observe,
+                                      delete_files=["ONTO/ontolib/graph_algorithms.py"])
+            self.assertEqual(result["status"], "deletion_failed", result)
             # OTL's ONTO kernel is a genuine transitive import dependency, not
             # a substitute for the separate ONTO checkout above.
             for provider in (OTL_GRAPH_PROVIDER, OTL_CONDITIONS_PROVIDER):

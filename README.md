@@ -17,7 +17,7 @@
 
 グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.json` を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.12 以降の標準ライブラリだけを使います。
 
-ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `onto.Graph` と `ontolib.graph_algorithms` の次数・弱連結成分・DAG最長経路を利用し、`ontolib.knowledgegraph` の循環証跡と描画も利用します。元の辺行の重複と数値・文字列のIDを保つ射影だけを担当し、独自の次数・成分探索・深度計算は持ちません。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
+ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `onto.Graph` と `ontolib.graph_algorithms` の次数・弱連結成分・DAG最長経路・循環証跡・トポロジカル順序を利用し、`ontolib.knowledgegraph` は描画に利用します。元の辺行の重複と数値・文字列のIDを保つ射影だけを担当し、独自の次数・成分探索・深度計算は持ちません。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
 
 1. 明示の `--onto-root` / `--taxontoy-root` / `--otl-root`
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
