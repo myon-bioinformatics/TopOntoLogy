@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: e46c0841c2c29e5ad01eb69503aaa208c9ef53e4 # ONTO #98 migration candidate
+          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified
           path: .parity/ONTO
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: e46c0841c2c29e5ad01eb69503aaa208c9ef53e4 # ONTO #98 migration candidate
+          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified
           path: ONTO
           persist-credentials: false
           fetch-depth: 1
