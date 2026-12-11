@@ -110,7 +110,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 class ParityDependencyTests(unittest.TestCase):
     def test_parity_uses_pinned_onto_and_declarative_ci_scripts(self):
         workflow = fleet.workflow_job(ROOT, "python-result-parity")
-        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: main\n          path: .parity/ONTO", workflow)
+        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: 0fee70d55108d58773e8824f163e7bea143c3a9b # keep current graph API until coordinated migration\n          path: .parity/ONTO", workflow)
         self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: .parity/OnTautoLogy", workflow)
         self.assertIn("compare-python-results@main", workflow)
         ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
