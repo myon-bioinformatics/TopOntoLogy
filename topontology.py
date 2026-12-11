@@ -17,9 +17,9 @@ from topolib import onto_path
 def _load_graph_api():
     """Import ONTO's graph helpers. A missing name is one line on the CLI."""
     try:
-        from ontolib.knowledgegraph import graph_mermaid, relation_cycles, topological_order
+        from ontolib.knowledgegraph import graph_mermaid
         from onto import Graph
-        from ontolib.graph_algorithms import degree_counts, weakly_connected_components, dag_longest_paths
+        from ontolib.graph_algorithms import dag_longest_paths, degree_counts, relation_cycles, topological_order, weakly_connected_components
         onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
     except (ImportError, onto_path.RootError) as error:
         if __name__ == "__main__":

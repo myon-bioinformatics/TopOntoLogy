@@ -167,7 +167,10 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
                 raise SystemExit(f"{kind} coverage gap")
 
         sex = sexc = sun = stot = bex = bexc = bun = btot = 0
-        for info in report["files"].values():
+        for name, info in report["files"].items():
+            if info["summary"]["missing_lines"] or info["summary"].get("missing_branches", 0):
+                print(f"{name}: missing lines {info.get('missing_lines', [])}; "
+                      f"missing branches {info.get('missing_branches', [])}")
             summary = info["summary"]
             sex += summary["covered_lines"]
             sexc += summary["excluded_lines"]

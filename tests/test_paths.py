@@ -89,6 +89,13 @@ class OriginTests(unittest.TestCase):
         self.enterContext(patch.dict(sys.modules))
         self.enterContext(patch.dict(onto_path.RESOLVED))
 
+    def test_cycle_and_order_use_canonical_provider(self):
+        from ontolib import graph_algorithms, knowledgegraph
+        self.assertIs(topontology.relation_cycles, graph_algorithms.relation_cycles)
+        self.assertIs(topontology.topological_order, graph_algorithms.topological_order)
+        self.assertFalse(hasattr(knowledgegraph, "relation_cycles"))
+        self.assertFalse(hasattr(knowledgegraph, "topological_order"))
+
     def test_nested_otl_module_origin_must_match_checkout(self):
         name = "tautolib.ontautology_graphs"
         self.assertEqual(onto_path.OTL_MARKER, "tautolib/ontautology_graphs.py")
@@ -223,9 +230,11 @@ class CliResolutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "fake"
             fake.mkdir()
-            _touch(fake / MARKER, 
+            _touch(fake / MARKER,
                 "def graph_mermaid(*_a, **_k):\n"
-                "    raise RuntimeError('WRONG_ONTO')\n"
+                "    raise RuntimeError('WRONG_ONTO')\n",
+            )
+            _touch(fake / "ontolib/graph_algorithms.py",
                 "def relation_cycles(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n"
                 "def topological_order(*_a, **_k):\n"
