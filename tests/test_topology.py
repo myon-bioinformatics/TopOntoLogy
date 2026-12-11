@@ -63,6 +63,10 @@ class ComplexTests(unittest.TestCase):
         square = {"a": (0,0), "b": (1,0), "c": (1,1), "d": (0,1)}
         rows = t.vietoris_rips(square, 2, max_dimension=3)
         self.assertEqual(bars(t.persistent_homology(rows), 1), [(1, math.sqrt(2))])
+        # Inclusive radius: side edges survive, diagonals must be excluded.
+        self.assertEqual(t.vietoris_rips(square, 1, max_dimension=3),
+                         [((n,), 0) for n in "abcd"] +
+                         [(e, 1) for e in (("a", "b"), ("a", "d"), ("b", "c"), ("c", "d"))])
         self.assertEqual(t.vietoris_rips({}, 0), [])
         self.assertEqual(t.vietoris_rips({"a": [0]}, 0), [(("a",), 0)])
         for points, radius in (({"a": []},1), ({"a":[0],"b":[0,1]},1),
