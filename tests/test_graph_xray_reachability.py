@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import random
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.graph_xray_experiment import (cache_scale_cases, cases, evaluate,
+                                          incremental_cases, measure_incremental,
                                           measure_reachability_cache, summarize)
-from topolib.graph_xray import ReachabilityCache, graph_class, graph_xray_wave, pair_changes
+from topolib.graph_xray import (ReachabilityCache, exact_snapshot, graph_class,
+                               graph_xray_wave, pair_changes)
 
 
 class GraphXrayReachabilityTests(unittest.TestCase):
@@ -300,6 +303,128 @@ class ReachabilityModesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "either"):
                 ReachabilityCache(directory, memory_entries=1)
+
+
+class IncrementalReachabilityTests(unittest.TestCase):
+    def assert_exact(self, cache, ref, obs, sources, directed=True, max_depth=None,
+                     include_snapshots=True):
+        expected = [exact_snapshot(edges, sources, directed, graph_class(), max_depth=max_depth)
+                    for edges in (ref, obs)]
+        changes = pair_changes(*expected)
+        report = cache.compare(ref, obs, sources, directed=directed, max_depth=max_depth,
+                               include_snapshots=include_snapshots, incremental=True)
+        self.assertEqual(report["lost"], sorted(changes["lost"]))
+        self.assertEqual(report["gained"], sorted(changes["gained"]))
+        self.assertEqual(report["anomaly_detected"], any(changes.values()))
+        audit = report["incremental"]
+        recomputed = set(audit["recomputed_sources"])
+        reused = set(audit["reused_sources"])
+        self.assertEqual(recomputed | reused, set(sources))
+        self.assertFalse(recomputed & reused)
+        self.assertTrue(all(expected[0][source] == expected[1][source] for source in reused))
+        if include_snapshots:
+            self.assertEqual(report["reference"]["reached"], expected[0])
+            self.assertEqual(report["observed"]["reached"], expected[1])
+        else:
+            self.assertNotIn("reached", report["reference"])
+            self.assertNotIn("reached", report["observed"])
+        return report
+
+    def test_reference_cache_modes_and_exact_observed_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for cache in (ReachabilityCache(), ReachabilityCache(memory_entries=2),
+                          ReachabilityCache(directory)):
+                for case in cases():
+                    report = self.assert_exact(cache, case.reference, case.observed,
+                                               case.sources, case.directed)
+                    full = cache.compare(case.reference, case.observed, case.sources,
+                                         directed=case.directed)
+                    for key in ("key", "graph_sha256", "onto_sha256", "reached"):
+                        self.assertEqual(report["observed"][key], full["observed"][key])
+                    self.assertEqual(report["observed"]["cache_mode"], "incremental")
+                    self.assertFalse(report["observed"]["cache_hit"])
+
+    def test_only_affected_sources_traverse_and_observed_is_not_inserted(self):
+        ref = [("A", "B"), ("C", "D"), ("E", "F")]
+        obs = [("C", "D"), ("E", "F"), ("B", "G")]
+        sources = ("A", "C", "E")
+        cache = ReachabilityCache(memory_entries=2)
+        cache.snapshot(ref, sources)
+        provider = graph_class()
+        original = provider.traverse
+        with patch.object(provider, "traverse", autospec=True, side_effect=original) as traverse:
+            report = cache.compare(ref, obs, iter(sources), incremental=True, include_snapshots=False)
+        self.assertEqual([call.args[1] for call in traverse.call_args_list], ["A"])
+        self.assertEqual(report["incremental"]["recomputed_sources"], ["A"])
+        self.assertEqual(report["incremental"]["reused_sources"], ["C", "E"])
+        self.assertEqual(report["lost"], [("A", "B")])
+        self.assertFalse(cache.snapshot(obs, sources)["cache_hit"])
+
+    def test_noop_disconnected_and_zero_depth_skip_traversal(self):
+        ref = [("S", "A"), ("X", "Y")]
+        cache = ReachabilityCache(memory_entries=4)
+        for depth in (None, 0):
+            cache.snapshot(ref, ["S"], max_depth=depth)
+            with patch.object(graph_class(), "traverse", side_effect=AssertionError("unnecessary traversal")):
+                for obs in (list(reversed(ref)) + ref[:1],
+                            [("S", "A"), ("X", "Z")]):
+                    report = cache.compare(ref, obs, ["S"], incremental=True, max_depth=depth)
+                    self.assertFalse(report["anomaly_detected"])
+                    self.assertEqual(report["incremental"]["recomputed_sources"], [])
+                if depth == 0:
+                    report = cache.compare(ref, [], ["S"], incremental=True, max_depth=0)
+                    self.assertEqual(report["incremental"]["reused_sources"], ["S"])
+
+    def test_mixed_edits_and_isolated_source(self):
+        # First new edge reaches a formerly disconnected region, where a second
+        # added edge extends the path. Looking only at changed destinations fails.
+        ref = [("X", "Y"), ("Q", "R")]
+        obs = [("S", "X"), ("X", "Y"), ("Y", "Z"), ("Q", "R")]
+        cache = ReachabilityCache(memory_entries=2)
+        for directed in (True, False):
+            for depth in (None, 1, 2):
+                report = self.assert_exact(cache, ref, obs, ("S", "Q", "Z"),
+                                           directed, depth)
+                self.assertIn("S", report["incremental"]["recomputed_sources"])
+                self.assertIn("Q", report["incremental"]["reused_sources"])
+
+    def test_exhaustive_single_edits_and_seeded_multi_edits(self):
+        nodes = ("a", "b", "c")
+        pairs = tuple((u, v) for u in nodes for v in nodes if u != v)
+        graphs = [tuple(edge for i, edge in enumerate(pairs) if mask & (1 << i))
+                  for mask in range(1 << len(pairs))]
+        rng = random.Random(20261211)
+        edits = [(mask, mask ^ (1 << i)) for mask in range(len(graphs))
+                 for i in range(len(pairs))]
+        edits += [(rng.randrange(len(graphs)), rng.randrange(len(graphs))) for _ in range(128)]
+        cache = ReachabilityCache(memory_entries=8)
+        for directed in (True, False):
+            for depth in (None, 0, 1, 2):
+                for before, after in edits:
+                    with self.subTest(directed=directed, depth=depth, before=before, after=after):
+                        self.assert_exact(cache, graphs[before], graphs[after], nodes,
+                                          directed, depth, include_snapshots=False)
+
+    def test_invalid_input_and_corrupt_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = ReachabilityCache(directory)
+            ref = [("S", "A")]
+            with self.assertRaisesRegex(ValueError, "incremental"):
+                cache.compare(ref, ref, ["S"], incremental=1)
+            with self.assertRaises(ValueError):
+                cache.compare(ref, [("bad",)], ["S"], incremental=True)
+            first = cache.snapshot(ref, ["S"])
+            (Path(directory) / (first["key"] + ".ccz")).write_bytes(b"bad")
+            with self.assertRaises(cache._cccc.IntegrityError):
+                cache.compare(ref, [], ["S"], incremental=True)
+
+
+def test_incremental_reachability_evidence(capsys):
+    for case in incremental_cases():
+        report = measure_incremental(case, graph_class(), repeats=3)
+        assert report["recomputed_sources"] + report["reused_sources"] == report["sources"]
+        with capsys.disabled():
+            print("REACHABILITY_INCREMENTAL_EVIDENCE " + json.dumps(report, sort_keys=True), flush=True)
 
 
 def test_reachability_strategy_evidence(capsys):

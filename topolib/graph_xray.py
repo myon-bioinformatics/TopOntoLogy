@@ -255,6 +255,11 @@ class ReachabilityCache:
         return {**meta, "reached": {source: list(values) for source, values in ordered.items()}}
 
     def _lookup(self, edges, sources, *, directed, max_depth):
+        pairs, sources = self._normalize_request(edges, sources, directed, max_depth)
+        return self._lookup_normalized(pairs, sources, directed=directed, max_depth=max_depth)
+
+    @staticmethod
+    def _normalize_request(edges, sources, directed, max_depth):
         if type(directed) is not bool:
             raise ValueError("directed must be a bool")
         if max_depth is not None and (type(max_depth) is not int or max_depth < 0):
@@ -264,8 +269,9 @@ class ReachabilityCache:
         sources = tuple(sources)
         if not sources or any(not isinstance(n, str) or not n for n in sources):
             raise ValueError("sources must contain nonempty node IDs")
-        pairs = frozenset(_edge_pairs(edges))
-        sources = frozenset(sources)
+        return frozenset(_edge_pairs(edges)), frozenset(sources)
+
+    def _lookup_normalized(self, pairs, sources, *, directed, max_depth):
         if self._mode == "memory":
             with self._memory_lock:
                 hits = self._memory.cache_info().hits
@@ -312,26 +318,74 @@ class ReachabilityCache:
                 raise self._cccc.IntegrityError("invalid reachability targets")
         return reached, True
 
-    def compare(self, ref_edges, obs_edges, sources, *, directed=True, max_depth=None,
-                include_snapshots=True):
-        """Compare exact reachability; optionally omit full reached lists.
+    def _incremental_observed(self, ref_pairs, obs_pairs, sources, ref_ordered,
+                              ref_support, *, directed, max_depth):
+        """Reuse exact source sets whose reachable region cannot contain a changed edge.
 
-        Both forms return the complete sorted differences and snapshot identities.
-        Compact comparison does not omit checks, truncate paths or approximate.
+        For a gained path, the prefix before its first added edge exists in the
+        reference. For a lost path, the prefix before its first removed edge
+        exists in the reference too. Thus a source that reaches none of the
+        changed tails (including itself) has identical reachability. Both
+        endpoints count as tails for undirected traversal. With a finite
+        depth this is conservative; a reachable boundary tail may cause extra
+        work but never missed changes. At depth zero every set is empty.
+        """
+        changed = ref_pairs ^ obs_pairs
+        tails = {node for pair in changed for node in (pair[:1] if directed else pair)}
+        affected = (sorted(source for source in sources
+                           if source in tails or not tails.isdisjoint(ref_support[source]))
+                    if tails and max_depth != 0 else [])
+        if affected:
+            updated = exact_snapshot(sorted(obs_pairs), affected, directed,
+                                     self._graph_type, max_depth=max_depth)
+        else:
+            updated = {}
+        changes = pair_changes({source: ref_support[source] for source in affected}, updated)
+        graph_sha, key = self._identity(sorted(obs_pairs), sorted(sources), directed,
+                                        max_depth, self._provider_sha)
+        obs = {"key": key, "graph_sha256": graph_sha, "onto_sha256": self._provider_sha,
+               "cache_hit": False, "cache_mode": "incremental"}
+        audit = {"changed_edges": len(changed), "recomputed_sources": affected,
+                 "reused_sources": sorted(sources - set(affected))}
+        return obs, ref_ordered | updated, changes, audit
+
+    def compare(self, ref_edges, obs_edges, sources, *, directed=True, max_depth=None,
+                include_snapshots=True, incremental=False):
+        """Compare exact reachability; optionally omit full lists or reuse unaffected sources.
+
+        Incremental comparison loads the reference with the selected cache mode
+        and traverses only potentially affected observed sources. It neither
+        reads nor writes the observed snapshot cache, and reports its route and
+        recomputed/reused source IDs. All results remain exact. Select ordinary
+        comparison for repeated identical observed queries or to populate its cache.
         """
         if type(include_snapshots) is not bool:
             raise ValueError("include_snapshots must be a bool")
+        if type(incremental) is not bool:
+            raise ValueError("incremental must be a bool")
         if isinstance(sources, (str, bytes)):
             raise ValueError("sources must be an iterable of node IDs")
         sources = tuple(sources)
-        ref, ref_ordered, ref_support = self._lookup(
-            ref_edges, sources, directed=directed, max_depth=max_depth)
-        obs, obs_ordered, obs_support = self._lookup(
-            obs_edges, sources, directed=directed, max_depth=max_depth)
-        changes = pair_changes(ref_support, obs_support)
+        if incremental:
+            ref_pairs, normalized = self._normalize_request(ref_edges, sources, directed, max_depth)
+            obs_pairs = frozenset(_edge_pairs(obs_edges))
+            ref, ref_ordered, ref_support = self._lookup_normalized(
+                ref_pairs, normalized, directed=directed, max_depth=max_depth)
+            obs, obs_ordered, changes, audit = self._incremental_observed(
+                ref_pairs, obs_pairs, normalized, ref_ordered, ref_support,
+                directed=directed, max_depth=max_depth)
+        else:
+            ref, ref_ordered, ref_support = self._lookup(
+                ref_edges, sources, directed=directed, max_depth=max_depth)
+            obs, obs_ordered, obs_support = self._lookup(
+                obs_edges, sources, directed=directed, max_depth=max_depth)
+            changes = pair_changes(ref_support, obs_support)
         if include_snapshots:
             ref["reached"] = {source: list(values) for source, values in ref_ordered.items()}
             obs["reached"] = {source: list(values) for source, values in obs_ordered.items()}
-        return {"reference": ref, "observed": obs,
-                "lost": sorted(changes["lost"]), "gained": sorted(changes["gained"]),
-                "anomaly_detected": any(changes.values())}
+        report = {"reference": ref, "observed": obs,
+                  "lost": sorted(changes["lost"]), "gained": sorted(changes["gained"]),
+                  "anomaly_detected": any(changes.values())}
+        if incremental:
+            report["incremental"] = audit
+        return report
