@@ -35,7 +35,21 @@ class GraphXrayTests(unittest.TestCase):
         self.assertEqual(res["shadow_nodes"], [])
         self.assertEqual(res["hotspot_nodes"], [])
 
+    def test_directed_and_undirected_reverse_reachability(self) -> None:
+        edges = [("A", "B")]
+        directed = graph_xray_wave(edges, ["B"], steps=1, damping=1)
+        undirected = graph_xray_wave(edges, ["B"], steps=1, damping=1, directed=False)
+        self.assertEqual(directed["node_energy"], {"A": 0.0, "B": 1.0})
+        self.assertEqual(undirected["node_energy"], {"A": 1.0, "B": 0.0})
+        self.assertEqual(undirected["step_waves"], {"B": [1.0]})
+
     def test_invalid_inputs_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "directed must be a bool"):
+            graph_xray_wave([("A", "B")], ["A"], directed=1)
+        with self.assertRaisesRegex(ValueError, "must be a .* pair"):
+            graph_xray_wave([("A", "B", "C")], ["A"])
+        with self.assertRaisesRegex(ValueError, "endpoints must be non-empty strings"):
+            graph_xray_wave([("A", "")], ["A"])
         with self.assertRaises(ValueError):
             graph_xray_wave([("A", "B")], [])
         with self.assertRaises(ValueError):
