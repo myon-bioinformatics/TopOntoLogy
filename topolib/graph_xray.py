@@ -11,8 +11,10 @@ import hashlib
 import json
 import math
 import sys
-from pathlib import Path
 from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
+from threading import RLock
 from typing import Any, Dict, Iterable, List, Set, Tuple
 
 from topolib import load_cli_args, onto_path
@@ -189,28 +191,57 @@ def _digest(value):
 
 
 class ReachabilityCache:
-    """Exact ONTO reachability in a caller-owned, trusted local CCZ cache.
+    """Exact ONTO reachability with explicit direct, memory or trusted CCZ mode.
 
-    Only the simple edge-pair projection used by graph_xray is supported.
-    Sources are included even if isolated. Instantiate again after updating
-    ONTO. Local integrity is not independent checkpoint authentication.
+    Simple unweighted edge pairs only. Sources may be isolated. Recreate the
+    instance after changing ONTO (restart the interpreter after provider updates).
+    Memory is bounded by entry count, not bytes. Disk integrity is not independent
+    checkpoint authentication. Never substitute approximate waves for reachability.
     """
 
-    def __init__(self, directory, *, max_bytes=16 * 1024 * 1024):
+    def __init__(self, directory=None, *, memory_entries=0, max_bytes=16 * 1024 * 1024):
+        if type(memory_entries) is not int or memory_entries < 0:
+            raise ValueError("memory_entries must be a nonnegative integer")
+        if directory is not None and memory_entries:
+            raise ValueError("choose either memory or persistent cache")
         self._graph_type = graph_class()
         provider = sys.modules[self._graph_type.__module__]
         self._provider_sha = hashlib.sha256(Path(provider.__file__).read_bytes()).hexdigest()
-        root = Path(__file__).resolve().parents[1]
-        self._cccc = load_cli_args().load_vendored("topontology_cacherecycle",
-                                                    root / "vendor/cacherecycle.py")
-        self._cache = self._cccc.BinaryCache(directory, max_bytes=max_bytes)
+        self._mode = "direct"
+        self._cache = None
+        if directory is not None:
+            self._mode = "persistent"
+            root = Path(__file__).resolve().parents[1]
+            self._cccc = load_cli_args().load_vendored("topontology_cacherecycle",
+                                                        root / "vendor/cacherecycle.py")
+            self._cache = self._cccc.BinaryCache(directory, max_bytes=max_bytes)
+        elif memory_entries:
+            self._mode = "memory"
+            # Standard bounded LRU, with immutable arguments and results. The
+            # lock makes per-call hit attribution and eviction coherent for threads.
+            self._memory = lru_cache(maxsize=memory_entries)(self._compute_memory)
+            self._memory_lock = RLock()
+
+    def _identity(self, pairs, sources, directed, max_depth, provider_sha):
+        graph_sha = _digest(pairs)
+        key = _digest({"schema": _REACHABILITY_SCHEMA, "onto_sha256": provider_sha,
+                       "graph_sha256": graph_sha, "sources": sources,
+                       "directed": directed, "max_depth": max_depth, "predicate": "edge"})
+        return graph_sha, key
+
+    def _compute_memory(self, pairs, sources, directed, max_depth, provider_sha):
+        pairs, sources = sorted(pairs), sorted(sources)
+        graph_sha, key = self._identity(pairs, sources, directed, max_depth, provider_sha)
+        reached = exact_snapshot(pairs, sources, directed, self._graph_type,
+                                 max_depth=max_depth)
+        return graph_sha, key, tuple((source, tuple(values)) for source, values in reached.items())
 
     def snapshot(self, edges, sources, *, directed=True, max_depth=None):
-        """Return sorted per-source reachability and cache identity/status.
+        """Return sorted per-source sets, identity, mode and hit status.
 
-        Only a missing entry triggers traversal. Corruption is an error.
-        Duplicate edges/sources and input ordering do not affect exact sets.
-        No wave step limit or rounding applies.
+        Direct never stores. Memory uses a bounded process-local LRU.
+        Persistent mode only recomputes missing entries; corrupt entries fail.
+        All modes normalize duplicate pairs/sources and ignore input order.
         """
         if type(directed) is not bool:
             raise ValueError("directed must be a bool")
@@ -221,13 +252,28 @@ class ReachabilityCache:
         sources = tuple(sources)
         if not sources or any(not isinstance(n, str) or not n for n in sources):
             raise ValueError("sources must contain nonempty node IDs")
-        sources = sorted(set(sources))
-        pairs = sorted(set(_edge_pairs(edges)))
-        graph_sha = _digest(pairs)
-        key = _digest({"schema": _REACHABILITY_SCHEMA, "onto_sha256": self._provider_sha,
-                       "graph_sha256": graph_sha, "sources": sources,
-                       "directed": directed, "max_depth": max_depth, "predicate": "edge"})
-        nodes = set(sources) | {n for pair in pairs for n in pair}
+        pairs = frozenset(_edge_pairs(edges))
+        sources = frozenset(sources)
+        if self._mode == "memory":
+            with self._memory_lock:
+                hits = self._memory.cache_info().hits
+                graph_sha, key, frozen = self._memory(
+                    pairs, sources, directed, max_depth, self._provider_sha)
+                hit = self._memory.cache_info().hits > hits
+            reached = {source: list(values) for source, values in frozen}
+        else:
+            pairs, sources = sorted(pairs), sorted(sources)
+            graph_sha, key = self._identity(pairs, sources, directed, max_depth, self._provider_sha)
+            if self._cache is None:
+                reached = exact_snapshot(pairs, sources, directed, self._graph_type,
+                                         max_depth=max_depth)
+                hit = False
+            else:
+                reached, hit = self._persistent_snapshot(key, pairs, sources, directed, max_depth)
+        return {"key": key, "graph_sha256": graph_sha, "onto_sha256": self._provider_sha,
+                "cache_hit": hit, "cache_mode": self._mode, "reached": reached}
+
+    def _persistent_snapshot(self, key, pairs, sources, directed, max_depth):
         try:
             raw = self._cache[key]
         except KeyError:
@@ -237,22 +283,20 @@ class ReachabilityCache:
             self._cache[key] = raw
             self._cache.restore_verified(key, sha256=hashlib.sha256(raw).hexdigest(),
                                          size=len(raw))
-            hit = False
-        else:
-            payload = json.loads(raw)
-            if not isinstance(payload, dict) or payload.keys() != {"key", "reached"} or payload["key"] != key:
-                raise self._cccc.IntegrityError("reachability request mismatch")
-            reached = payload["reached"]
-            if not isinstance(reached, dict) or reached.keys() != set(sources):
-                raise self._cccc.IntegrityError("reachability source mismatch")
-            for source, values in reached.items():
-                if (not isinstance(values, list)
-                        or any(not isinstance(n, str) or n not in nodes or n == source for n in values)
-                        or values != sorted(set(values))):
-                    raise self._cccc.IntegrityError("invalid reachability targets")
-            hit = True
-        return {"key": key, "graph_sha256": graph_sha, "onto_sha256": self._provider_sha,
-                "cache_hit": hit, "reached": reached}
+            return reached, False
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.keys() != {"key", "reached"} or payload["key"] != key:
+            raise self._cccc.IntegrityError("reachability request mismatch")
+        reached = payload["reached"]
+        if not isinstance(reached, dict) or reached.keys() != set(sources):
+            raise self._cccc.IntegrityError("reachability source mismatch")
+        nodes = set(sources) | {n for pair in pairs for n in pair}
+        for source, values in reached.items():
+            if (not isinstance(values, list)
+                    or any(not isinstance(n, str) or n not in nodes or n == source for n in values)
+                    or values != sorted(set(values))):
+                raise self._cccc.IntegrityError("invalid reachability targets")
+        return reached, True
 
     def compare(self, ref_edges, obs_edges, sources, *, directed=True, max_depth=None):
         """Compare two exact snapshots independently of wave diagnosis."""

@@ -221,30 +221,48 @@ def evaluate(case, steps, graph_type, *, repeats=1, cache=False, waveform_compar
     return row
 
 
+def cache_scale_cases():
+    """Deterministic larger chains; cut once, vary source count independently."""
+    for length in (128, 1024, 4096):
+        edges = chain(length)
+        cut = length // 2
+        observed = (*edges[:cut], *edges[cut + 1:])
+        for count in (1, 16):
+            sources = ("S", *(f"n{i}" for i in range(1, count)))
+            yield Case(f"chain_{length}_sources_{count}", edges, observed, sources)
+
+
 def measure_reachability_cache(case, graph_type, repeats=3):
-    """Actual CCZ lookup vs. uncached traversal, not just decoded set comparison."""
+    """Same input and exact diff for bare traversal and all three API modes."""
     def cold():
         return pair_changes(*(exact_snapshot(edges, case.sources, case.directed, graph_type)
                               for edges in (case.reference, case.observed)))
     truth, baseline = timed(cold, repeats)
     with tempfile.TemporaryDirectory() as directory:
-        cache = ReachabilityCache(directory)
-        def query():
-            return cache.compare(case.reference, case.observed, case.sources,
-                                 directed=case.directed)
-        start = perf_counter_ns()
-        first = query()
-        populate_ns = perf_counter_ns() - start
-        warm, timing = timed(query, repeats)
-        for result in (first, warm):
-            if any(set(result[k]) != truth[k] for k in truth):
-                raise AssertionError("cache changed exact reachability")
-        if not all(warm[k]["cache_hit"] for k in ("reference", "observed")):
-            raise AssertionError("warm lookup missed")
+        methods = {}
+        for name, cache in (
+            ("direct", ReachabilityCache()),
+            ("memory", ReachabilityCache(memory_entries=2)),
+            ("persistent", ReachabilityCache(directory)),
+        ):
+            def query():
+                return cache.compare(case.reference, case.observed, case.sources,
+                                     directed=case.directed)
+            start = perf_counter_ns()
+            first = query()
+            first_ns = perf_counter_ns() - start
+            warm, timing = timed(query, repeats)
+            for result in (first, warm):
+                if any(set(result[k]) != truth[k] for k in truth):
+                    raise AssertionError("cache changed exact reachability")
+            if any(warm[k]["cache_hit"] != (name != "direct")
+                   for k in ("reference", "observed")):
+                raise AssertionError("unexpected cache lookup status")
+            methods[name] = {"first_ns": first_ns, "repeat": timing}
         paths = list(Path(directory).glob("*.ccz"))
-        return {"case": case.name, "uncached": baseline, "populate_ns": populate_ns,
-                "warm": timing, "ccz_files": len(paths),
-                "ccz_bytes": sum(p.stat().st_size for p in paths)}
+        return {"case": case.name, "reference_edges": len(case.reference),
+                "sources": len(case.sources), "uncached": baseline, "methods": methods,
+                "ccz_files": len(paths), "ccz_bytes": sum(p.stat().st_size for p in paths)}
 
 
 def summarize(rows, observed_proportion=None, paired_sample_summary=None):
@@ -279,7 +297,7 @@ def main(argv=None):
     parser.add_argument("--steps", type=int, nargs="+", default=[6, 12, 64])
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--reachability-cache", action="store_true",
-                        help="also measure actual cold population and warm CCZ lookup")
+                        help="also compare direct, bounded memory LRU and persistent CCZ, including larger chains")
     parser.add_argument("--sibling-metrics", action="store_true",
                         help="require SSIS and SakAnalytics checkouts on PYTHONPATH")
     args = parser.parse_args(argv)
@@ -303,7 +321,7 @@ def main(argv=None):
                       "cache_measurement": "single fresh CCZ write and verified read per representation",
                       "memory": "not measured", "sibling_metrics": args.sibling_metrics}))
     if args.reachability_cache:
-        for case in cases():
+        for case in (*cases(), *cache_scale_cases()):
             print(json.dumps({"kind": "reachability_cache",
                               **measure_reachability_cache(case, graph_type, args.repeats)},
                              sort_keys=True, allow_nan=False))
