@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.graph_xray_experiment import cases, evaluate, measure_reachability_cache, summarize
+from scripts.graph_xray_experiment import (cache_scale_cases, cases, evaluate,
+                                          measure_reachability_cache, summarize)
 from topolib.graph_xray import ReachabilityCache, graph_class, graph_xray_wave, pair_changes
 
 
@@ -192,20 +193,98 @@ class ExactReachabilityCacheTests(unittest.TestCase):
             tiny.snapshot([], ["other"])
 
 
-def test_persistent_reachability_cache_evidence(capsys):
+class ReachabilityModesTests(unittest.TestCase):
+    def test_all_modes_same_identity_and_exact_results(self):
+        direct = ReachabilityCache()
+        memory = ReachabilityCache(memory_entries=2)
+        with tempfile.TemporaryDirectory() as directory:
+            disk = ReachabilityCache(directory)
+            for case in cases():
+                expected = direct.compare(case.reference, case.observed, case.sources,
+                                          directed=case.directed)
+                for cache in (memory, disk):
+                    actual = cache.compare(case.reference, case.observed, case.sources,
+                                           directed=case.directed)
+                    for key in ("lost", "gained", "anomaly_detected"):
+                        self.assertEqual(actual[key], expected[key])
+                    for side in ("reference", "observed"):
+                        for key in ("key", "graph_sha256", "onto_sha256", "reached"):
+                            self.assertEqual(actual[side][key], expected[side][key])
+                self.assertFalse(expected["reference"]["cache_hit"])
+                self.assertFalse(expected["observed"]["cache_hit"])
+                self.assertEqual(expected["reference"]["cache_mode"], "direct")
+                self.assertEqual(memory.snapshot(case.reference, case.sources,
+                                                 directed=case.directed)["cache_mode"], "memory")
+                self.assertEqual(disk.snapshot(case.reference, case.sources,
+                                               directed=case.directed)["cache_mode"], "persistent")
+
+    def test_memory_hit_mutation_eviction_and_isolation(self):
+        memory = ReachabilityCache(memory_entries=2)
+        edges = [("S", "A"), ("A", "B")]
+        first = memory.snapshot(edges, ["S"])
+        self.assertFalse(first["cache_hit"])
+        first["reached"]["S"].clear()
+        with patch.object(graph_class(), "traverse", side_effect=AssertionError("unexpected traversal")):
+            hit = memory.snapshot(reversed(edges + edges[:1]), ["S", "S"])
+        self.assertTrue(hit["cache_hit"])
+        self.assertEqual(hit["reached"], {"S": ["A", "B"]})
+        self.assertFalse(ReachabilityCache(memory_entries=2).snapshot(edges, ["S"])["cache_hit"])
+        memory.snapshot(edges, ["A"])
+        memory.snapshot(edges, ["S"])  # make S the most recent entry
+        memory.snapshot(edges, ["B"])  # evict A, not S
+        self.assertTrue(memory.snapshot(edges, ["S"])["cache_hit"])
+        self.assertFalse(memory.snapshot(edges, ["A"])["cache_hit"])
+        self.assertLessEqual(memory._memory.cache_info().currsize, 2)
+        edges.pop()
+        changed = memory.snapshot(edges, ["S"])
+        self.assertFalse(changed["cache_hit"])
+        self.assertEqual(changed["reached"], {"S": ["A"]})
+
+    def test_memory_conditions_and_direct_no_cache(self):
+        memory = ReachabilityCache(memory_entries=8)
+        edges = [("S", "A"), ("A", "B")]
+        baseline = memory.snapshot(edges, ["S"])
+        for options in ({"max_depth": 0}, {"max_depth": 1}, {"directed": False}):
+            changed = memory.snapshot(edges, ["S"], **options)
+            self.assertFalse(changed["cache_hit"])
+            self.assertNotEqual(changed["key"], baseline["key"])
+        with patch.object(memory, "_provider_sha", "0" * 64):
+            self.assertFalse(memory.snapshot(edges, ["S"])["cache_hit"])
+        direct = ReachabilityCache()
+        direct.snapshot(edges, ["S"])
+        with patch.object(graph_class(), "traverse", side_effect=RuntimeError("traverse called")):
+            with self.assertRaisesRegex(RuntimeError, "traverse called"):
+                direct.snapshot(edges, ["S"])
+
+    def test_mode_options(self):
+        for count in (-1, True, 1.5):
+            with self.assertRaises(ValueError):
+                ReachabilityCache(memory_entries=count)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "either"):
+                ReachabilityCache(directory, memory_entries=1)
+
+
+def test_reachability_strategy_evidence(capsys):
     graph_type = graph_class()
     rows = [measure_reachability_cache(case, graph_type, repeats=3) for case in cases()]
     assert len(rows) == 15
     with capsys.disabled():
-        print("REACHABILITY_CACHE_EVIDENCE " + json.dumps({
+        print("REACHABILITY_STRATEGY_EVIDENCE " + json.dumps({
             "cases": len(rows), "repeats": 3,
             "timing": "instrumented existing CI; sum of per-case medians",
             "uncached_ns": sum(r["uncached"]["median_ns"] for r in rows),
-            "populate_ns": sum(r["populate_ns"] for r in rows),
-            "warm_ns": sum(r["warm"]["median_ns"] for r in rows),
+            "methods": {name: {
+                "first_ns": sum(r["methods"][name]["first_ns"] for r in rows),
+                "repeat_ns": sum(r["methods"][name]["repeat"]["median_ns"] for r in rows),
+            } for name in ("direct", "memory", "persistent")},
             "ccz_files": sum(r["ccz_files"] for r in rows),
             "ccz_bytes": sum(r["ccz_bytes"] for r in rows),
         }, sort_keys=True), flush=True)
+    for case in cache_scale_cases():
+        result = measure_reachability_cache(case, graph_type, repeats=3)
+        with capsys.disabled():
+            print("REACHABILITY_SCALE_EVIDENCE " + json.dumps(result, sort_keys=True), flush=True)
 
 
 def test_measured_corpus_evidence(capsys):

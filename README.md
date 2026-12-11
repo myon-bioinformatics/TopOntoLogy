@@ -331,7 +331,7 @@ SSIS の `compare_waveforms()` と SakAnalytics の割合・対応標本集計�
 `GRAPH_XRAY_EVIDENCE` としてログに出す。速度の合否判定には使わない。
 coverage 計測中の時間と、明示実行した計測時間は区別する。
 
-### 厳密到達集合の永続キャッシュ
+### 厳密到達集合の3方式
 
 `topolib.graph_xray.ReachabilityCache` は ONTO の厳密探索を使う。
 波形解析とは分離し、同じ発信源別到達集合を CCCC の CCZ に保存する。
@@ -339,7 +339,9 @@ coverage 計測中の時間と、明示実行した計測時間は区別する�
 ```python
 from topolib.graph_xray import ReachabilityCache
 
-cache = ReachabilityCache(".reachability-cache")
+cache = ReachabilityCache(".reachability-cache")  # CCCC 永続
+# cache = ReachabilityCache(memory_entries=16)   # プロセス内 LRU
+# cache = ReachabilityCache()                    # 保存せず直接探索
 report = cache.compare([("A", "B"), ("B", "C")], [("A", "B")], ["A"])
 assert report["lost"] == [("A", "C")]
 assert report["gained"] == []
@@ -358,11 +360,20 @@ X-ray と同じ辺対射影の到達集合キャッシュである。
 独立チェックポイントではない。ONTO 更新後は新しいインスタンスを作る。
 保存先・寿命・掃除は呼び出し側が管理する。
 
+引数なしは直接探索、\x60memory_entries=N\x60 は標準 \x60functools.lru_cache\x60 の最大 N 件、
+ディレクトリ指定は永続 CCZ。メモリと永続は同時指定しない。全方式で同じ要求キー、
+厳密到達集合、差分を返し、\x60cache_mode\x60 と \x60cache_hit\x60 で実際の経路を示す。
+メモリには不変の入力集合と結果を置き、返すリストは毎回別物にする。
+件数上限はバイト上限や RSS の保証ではない。ONTO ソースの更新後は Python を再起動する。
+選択は明示的とし、グラフサイズだけで自動的な高速化を保証しない。
+
 ```sh
 python -S -B scripts/graph_xray_experiment.py --steps 6 --repeats 7 --reachability-cache
 ```
 
-追加 JSONL は未キャッシュ BFS、初回の保存・照合、実際の CCZ 再利用
-（キー生成・復号・検査・差分を含む）の時間、ファイル数・総バイト数を報告する。
-既存 CI でも `REACHABILITY_CACHE_EVIDENCE` を出すが、coverage 下の時間を
-本番速度の保証にはしない。小グラフでは再探索の方が速い場合がある。
+追加 JSONL は bare BFS と同じ API の直接・メモリ・永続の初回と反復時間、
+CCZ ファイル数・総バイト数を報告する。入力正規化、キー生成、復元、差分を含む。
+15 合成ケースに加え、128/1024/4096 辺の鎖で発信源 1/16 個を比較する。
+既存 CI は `REACHABILITY_STRATEGY_EVIDENCE` と `REACHABILITY_SCALE_EVIDENCE` を出す。
+coverage 下の時間を本番速度の保証にはしない。速度の合否閾値は置かない。
+メモリ常駐量と RSS は未計測。小グラフでは再探索の方が速い場合がある。
