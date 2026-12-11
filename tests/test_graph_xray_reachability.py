@@ -256,6 +256,43 @@ class ReachabilityModesTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "traverse called"):
                 direct.snapshot(edges, ["S"])
 
+    def test_compact_comparison_reuses_exact_sets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for cache in (ReachabilityCache(), ReachabilityCache(memory_entries=2),
+                          ReachabilityCache(directory)):
+                for case in cases():
+                    full = cache.compare(case.reference, case.observed, case.sources,
+                                         directed=case.directed)
+                    compact = cache.compare(case.reference, case.observed, iter(case.sources),
+                                            directed=case.directed, include_snapshots=False)
+                    for side in ("reference", "observed"):
+                        full[side].pop("reached")
+                        full[side]["cache_hit"] = compact[side]["cache_hit"]
+                    self.assertEqual(compact, full)
+        cache = ReachabilityCache(memory_entries=2)
+        ref = [("S", "A"), ("A", "B")]
+        obs = [("S", "A"), ("A", "C")]
+        cache.compare(ref, obs, ["S"])
+        with patch.object(graph_class(), "traverse", side_effect=AssertionError("unexpected traversal")):
+            result = cache.compare(ref, obs, ["S"], include_snapshots=False)
+        self.assertEqual(result["lost"], [("S", "B")])
+        self.assertEqual(result["gained"], [("S", "C")])
+        self.assertTrue(result["reference"]["cache_hit"])
+        self.assertTrue(result["observed"]["cache_hit"])
+        self.assertNotIn("reached", result["reference"])
+        self.assertNotIn("reached", result["observed"])
+        with self.assertRaisesRegex(ValueError, "include_snapshots"):
+            cache.compare(ref, obs, ["S"], include_snapshots=1)
+
+    def test_compact_persistent_corruption_is_not_a_miss(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = ReachabilityCache(directory)
+            edges = [("S", "A")]
+            report = cache.compare(edges, edges, ["S"], include_snapshots=False)
+            (Path(directory) / (report["reference"]["key"] + ".ccz")).write_bytes(b"bad")
+            with self.assertRaises(cache._cccc.IntegrityError):
+                cache.compare(edges, edges, ["S"], include_snapshots=False)
+
     def test_mode_options(self):
         for count in (-1, True, 1.5):
             with self.assertRaises(ValueError):
@@ -277,6 +314,9 @@ def test_reachability_strategy_evidence(capsys):
             "methods": {name: {
                 "first_ns": sum(r["methods"][name]["first_ns"] for r in rows),
                 "repeat_ns": sum(r["methods"][name]["repeat"]["median_ns"] for r in rows),
+                "compact_repeat_ns": sum(r["methods"][name]["compact_repeat"]["median_ns"] for r in rows),
+                "full_bytes": sum(r["methods"][name]["full_bytes"] for r in rows),
+                "compact_bytes": sum(r["methods"][name]["compact_bytes"] for r in rows),
             } for name in ("direct", "memory", "persistent")},
             "ccz_files": sum(r["ccz_files"] for r in rows),
             "ccz_bytes": sum(r["ccz_bytes"] for r in rows),

@@ -258,7 +258,20 @@ def measure_reachability_cache(case, graph_type, repeats=3):
             if any(warm[k]["cache_hit"] != (name != "direct")
                    for k in ("reference", "observed")):
                 raise AssertionError("unexpected cache lookup status")
-            methods[name] = {"first_ns": first_ns, "repeat": timing}
+            def compact():
+                return cache.compare(case.reference, case.observed, case.sources,
+                                     directed=case.directed, include_snapshots=False)
+            reduced, compact_timing = timed(compact, repeats)
+            expected = {**warm, "reference": dict(warm["reference"]),
+                        "observed": dict(warm["observed"])}
+            for side in ("reference", "observed"):
+                del expected[side]["reached"]
+            if reduced != expected:
+                raise AssertionError("compact comparison changed evidence")
+            methods[name] = {"first_ns": first_ns, "repeat": timing,
+                             "compact_repeat": compact_timing,
+                             "full_bytes": len(json.dumps(warm, separators=(",", ":")).encode()),
+                             "compact_bytes": len(json.dumps(reduced, separators=(",", ":")).encode())}
         paths = list(Path(directory).glob("*.ccz"))
         return {"case": case.name, "reference_edges": len(case.reference),
                 "sources": len(case.sources), "uncached": baseline, "methods": methods,
