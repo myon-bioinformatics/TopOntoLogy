@@ -51,6 +51,7 @@ def cases():
         Case("identical", short, short),
         Case("short_cut", short, short[:1]),
         Case("depth_7_cut", long, long[:6]),
+        Case("delayed_route", (*long, ("S", "n8")), long),
         Case("depth_65_cut", beyond, beyond[:64]),
         Case("rounded_away", faint, faint[:-1], damping=0.01),
         Case("redundant_routes", redundant, redundant[:3]),
