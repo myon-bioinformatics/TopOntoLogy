@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: main
+          ref: 0fee70d55108d58773e8824f163e7bea143c3a9b # keep current graph API until coordinated migration
           path: .parity/ONTO
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/ONTO
-          ref: main
+          ref: 0fee70d55108d58773e8824f163e7bea143c3a9b # keep current graph API until coordinated migration
           path: ONTO
           persist-credentials: false
           fetch-depth: 1
