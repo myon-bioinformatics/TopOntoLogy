@@ -330,3 +330,39 @@ SSIS の `compare_waveforms()` と SakAnalytics の割合・対応標本集計�
 既存の pytest/coverage ジョブでは、3反復の計測値と件数・容量を
 `GRAPH_XRAY_EVIDENCE` としてログに出す。速度の合否判定には使わない。
 coverage 計測中の時間と、明示実行した計測時間は区別する。
+
+### 厳密到達集合の永続キャッシュ
+
+`topolib.graph_xray.ReachabilityCache` は ONTO の厳密探索を使う。
+波形解析とは分離し、同じ発信源別到達集合を CCCC の CCZ に保存する。
+
+```python
+from topolib.graph_xray import ReachabilityCache
+
+cache = ReachabilityCache(".reachability-cache")
+report = cache.compare([("A", "B"), ("B", "C")], [("A", "B")], ["A"])
+assert report["lost"] == [("A", "C")]
+assert report["gained"] == []
+```
+
+キーは正規化した辺対の SHA-256、発信源集合、方向、深さ上限、
+固定述語、スキーマ、実際に import した ONTO ソースの SHA-256 に依存する。
+辺の順序・重複は厳密到達集合に影響しない。無関係な辺の変更でも保守的に再計算する。
+最大深さは既定で無制限。これは重み付き・型付き多重グラフの一般キャッシュではなく、
+X-ray と同じ辺対射影の到達集合キャッシュである。
+
+1キー1 CCZ。初回は ONTO で計算して保存し、既知の SHA-256 と長さで復元照合する。
+再利用時は CCCC がキー・長さ・内容 SHA-256 を検査し、アダプタが
+要求キー・発信源・到達先の形と範囲を照合する。破損はエラーであり黙って再計算しない。
+ローカルの信頼済みディレクトリ専用で、攻撃者による整合した偽造を検出する
+独立チェックポイントではない。ONTO 更新後は新しいインスタンスを作る。
+保存先・寿命・掃除は呼び出し側が管理する。
+
+```sh
+python -S -B scripts/graph_xray_experiment.py --steps 6 --repeats 7 --reachability-cache
+```
+
+追加 JSONL は未キャッシュ BFS、初回の保存・照合、実際の CCZ 再利用
+（キー生成・復号・検査・差分を含む）の時間、ファイル数・総バイト数を報告する。
+既存 CI でも `REACHABILITY_CACHE_EVIDENCE` を出すが、coverage 下の時間を
+本番速度の保証にはしない。小グラフでは再探索の方が速い場合がある。

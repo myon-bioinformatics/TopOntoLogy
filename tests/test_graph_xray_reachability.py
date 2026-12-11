@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from scripts.graph_xray_experiment import cases, evaluate, graph_class, summarize
-from topolib.graph_xray import graph_xray_wave
+from scripts.graph_xray_experiment import cases, evaluate, measure_reachability_cache, summarize
+from topolib.graph_xray import ReachabilityCache, graph_class, graph_xray_wave, pair_changes
 
 
 class GraphXrayReachabilityTests(unittest.TestCase):
@@ -84,6 +87,125 @@ class GraphXrayReachabilityTests(unittest.TestCase):
         self.assertEqual(counts["exact"]["graph_confusion"], {"tp": 2, "fp": 0, "fn": 0, "tn": 1})
         self.assertEqual(counts["total_wave"]["graph_confusion"], {"tp": 0, "fp": 0, "fn": 2, "tn": 1})
         self.assertEqual(counts["source_wave_support"]["graph_confusion"], {"tp": 1, "fp": 0, "fn": 1, "tn": 1})
+
+
+class ExactReachabilityCacheTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        self.cache = ReachabilityCache(self.directory)
+        self.edges = [("S", "A"), ("A", "B"), ("B", "S"), ("U", "B")]
+        self.sources = ["S", "U"]
+
+    def test_cold_and_cross_instance_hit_without_traversal(self):
+        first = self.cache.snapshot(self.edges, self.sources)
+        self.assertFalse(first["cache_hit"])
+        self.assertEqual(first["reached"], {"S": ["A", "B"], "U": ["A", "B", "S"]})
+        other = ReachabilityCache(self.directory)
+        with patch.object(graph_class(), "traverse", side_effect=AssertionError("unexpected traversal")):
+            hit = other.snapshot(iter(reversed(self.edges + self.edges[:1])), iter(reversed(self.sources)))
+        self.assertTrue(hit["cache_hit"])
+        self.assertEqual(first["key"], hit["key"])
+        self.assertEqual(first["reached"], hit["reached"])
+        hit["reached"]["S"].clear()
+        self.assertEqual(other.snapshot(self.edges, self.sources)["reached"], first["reached"])
+        self.assertEqual(len(list(self.directory.glob("*.ccz"))), 1)
+
+    def test_invalidation(self):
+        baseline = self.cache.snapshot(self.edges, self.sources)
+        for edges, sources, options in (
+            (self.edges[:-1], self.sources, {}),
+            (self.edges, ["S"], {}),
+            (self.edges, self.sources, {"directed": False}),
+            (self.edges, self.sources, {"max_depth": 0}),
+            (self.edges, self.sources, {"max_depth": 1}),
+        ):
+            result = self.cache.snapshot(edges, sources, **options)
+            self.assertFalse(result["cache_hit"])
+            self.assertNotEqual(baseline["key"], result["key"])
+        self.assertEqual(self.cache.snapshot(self.edges, self.sources, max_depth=0)["reached"],
+                         {"S": [], "U": []})
+        self.assertEqual(self.cache.snapshot(self.edges, self.sources, max_depth=1)["reached"],
+                         {"S": ["A"], "U": ["B"]})
+        with patch.object(self.cache, "_provider_sha", "0" * 64):
+            result = self.cache.snapshot(self.edges, self.sources)
+        self.assertFalse(result["cache_hit"])
+        self.assertNotEqual(result["key"], baseline["key"])
+
+    def test_comparison_matches_oracle_for_every_case(self):
+        for case in cases():
+            with self.subTest(case=case.name):
+                before = self.cache.compare(case.reference, case.observed, iter(case.sources),
+                                            directed=case.directed)
+                expected = evaluate(case, 6, graph_class())["truth"]
+                self.assertEqual({k: before[k] for k in expected}, expected)
+                with patch.object(graph_class(), "traverse", side_effect=AssertionError("unexpected traversal")):
+                    after = self.cache.compare(case.reference, case.observed, case.sources,
+                                               directed=case.directed)
+                self.assertEqual({k: after[k] for k in expected}, expected)
+                self.assertEqual(after["anomaly_detected"], bool(expected["lost"] or expected["gained"]))
+                self.assertTrue(after["reference"]["cache_hit"])
+                self.assertTrue(after["observed"]["cache_hit"])
+
+    def test_corruption_is_not_a_miss(self):
+        first = self.cache.snapshot(self.edges, self.sources)
+        path = self.directory / (first["key"] + ".ccz")
+        path.write_bytes(b"truncated")
+        with patch.object(graph_class(), "traverse", side_effect=AssertionError("unexpected traversal")):
+            with self.assertRaisesRegex(self.cache._cccc.IntegrityError, "truncated"):
+                self.cache.snapshot(self.edges, self.sources)
+
+    def test_logical_payload_validation(self):
+        first = self.cache.snapshot(self.edges, self.sources)
+        key = first["key"]
+        for payload, message in (
+            ([], "request mismatch"), ({}, "request mismatch"),
+            ({"key": "wrong", "reached": {}}, "request mismatch"),
+            ({"key": key, "reached": []}, "source mismatch"),
+            ({"key": key, "reached": {"S": []}}, "source mismatch"),
+            *[({"key": key, "reached": {"S": values, "U": []}}, "invalid reachability")
+              for values in (None, [7], ["unknown"], ["S"], ["B", "A"], ["A", "A"])],
+        ):
+            with self.subTest(payload=payload):
+                self.cache._cache[key] = json.dumps(payload).encode()
+                with self.assertRaisesRegex(self.cache._cccc.IntegrityError, message):
+                    self.cache.snapshot(self.edges, self.sources)
+
+    def test_invalid_queries_and_bounded_storage(self):
+        for sources in ("S", b"S", [], [""], [1]):
+            with self.assertRaises(ValueError):
+                self.cache.snapshot(self.edges, sources)
+        for depth in (-1, True, 1.5):
+            with self.assertRaises(ValueError):
+                self.cache.snapshot(self.edges, self.sources, max_depth=depth)
+        with self.assertRaises(ValueError):
+            self.cache.snapshot(self.edges, self.sources, directed=1)
+        with self.assertRaises(ValueError):
+            self.cache.snapshot([("S",)], self.sources)
+        with self.assertRaises(ValueError):
+            self.cache.compare(self.edges, self.edges, "S")
+        with self.assertRaises(ValueError):
+            pair_changes({"S": []}, {"U": []})
+        tiny = ReachabilityCache(self.directory, max_bytes=1)
+        with self.assertRaises(ValueError):
+            tiny.snapshot([], ["other"])
+
+
+def test_persistent_reachability_cache_evidence(capsys):
+    graph_type = graph_class()
+    rows = [measure_reachability_cache(case, graph_type, repeats=3) for case in cases()]
+    assert len(rows) == 15
+    with capsys.disabled():
+        print("REACHABILITY_CACHE_EVIDENCE " + json.dumps({
+            "cases": len(rows), "repeats": 3,
+            "timing": "instrumented existing CI; sum of per-case medians",
+            "uncached_ns": sum(r["uncached"]["median_ns"] for r in rows),
+            "populate_ns": sum(r["populate_ns"] for r in rows),
+            "warm_ns": sum(r["warm"]["median_ns"] for r in rows),
+            "ccz_files": sum(r["ccz_files"] for r in rows),
+            "ccz_bytes": sum(r["ccz_bytes"] for r in rows),
+        }, sort_keys=True), flush=True)
 
 
 def test_measured_corpus_evidence(capsys):

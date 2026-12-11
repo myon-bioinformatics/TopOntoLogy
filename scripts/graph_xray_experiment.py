@@ -21,8 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from topolib import load_cli_args, onto_path
-from topolib.graph_xray import detect_graph_shadows, graph_xray_wave
+from topolib import load_cli_args
+from topolib.graph_xray import (ReachabilityCache, detect_graph_shadows, exact_snapshot,
+                                graph_class, graph_xray_wave, pair_changes)
 
 
 @dataclass(frozen=True)
@@ -68,27 +69,6 @@ def cases():
     )
 
 
-def graph_class():
-    root = onto_path.resolve_root("ONTO", anchor=ROOT)
-    onto_path.install_root(root)
-    from onto import Graph
-    onto_path.verify_origin(root, ("onto",), onto_path.ONTO_ENV)
-    return Graph
-
-
-def exact_snapshot(edges, sources, directed, graph_type, *, max_depth=None):
-    graph = graph_type()
-    for node in sorted(set(sources) | {n for edge in edges for n in edge}):
-        graph.add(node, "node")
-    for left, right in edges:
-        graph.link(left, "edge", right)
-    graph.validate()
-    direction = "out" if directed else "both"
-    return {source: sorted(graph.traverse(source, ("edge",),
-                                        direction=direction, max_depth=max_depth))
-            for source in sources}
-
-
 def wave_snapshot(edges, case, steps):
     return graph_xray_wave(edges, case.sources, steps=steps, damping=case.damping,
                            directed=case.directed)
@@ -104,15 +84,6 @@ def source_support(edges, case, steps):
         support[source] = sorted(n for n, value in energy.items()
                                  if n != source and value > 0.0)
     return support
-
-
-def pair_changes(before, after):
-    changes = {"lost": set(), "gained": set()}
-    for source in before:
-        ref, obs = set(before[source]), set(after[source])
-        changes["lost"].update((source, n) for n in ref - obs)
-        changes["gained"].update((source, n) for n in obs - ref)
-    return changes
 
 
 def total_changed(before, after):
@@ -250,6 +221,32 @@ def evaluate(case, steps, graph_type, *, repeats=1, cache=False, waveform_compar
     return row
 
 
+def measure_reachability_cache(case, graph_type, repeats=3):
+    """Actual CCZ lookup vs. uncached traversal, not just decoded set comparison."""
+    def cold():
+        return pair_changes(*(exact_snapshot(edges, case.sources, case.directed, graph_type)
+                              for edges in (case.reference, case.observed)))
+    truth, baseline = timed(cold, repeats)
+    with tempfile.TemporaryDirectory() as directory:
+        cache = ReachabilityCache(directory)
+        def query():
+            return cache.compare(case.reference, case.observed, case.sources,
+                                 directed=case.directed)
+        start = perf_counter_ns()
+        first = query()
+        populate_ns = perf_counter_ns() - start
+        warm, timing = timed(query, repeats)
+        for result in (first, warm):
+            if any(set(result[k]) != truth[k] for k in truth):
+                raise AssertionError("cache changed exact reachability")
+        if not all(warm[k]["cache_hit"] for k in ("reference", "observed")):
+            raise AssertionError("warm lookup missed")
+        paths = list(Path(directory).glob("*.ccz"))
+        return {"case": case.name, "uncached": baseline, "populate_ns": populate_ns,
+                "warm": timing, "ccz_files": len(paths),
+                "ccz_bytes": sum(p.stat().st_size for p in paths)}
+
+
 def summarize(rows, observed_proportion=None, paired_sample_summary=None):
     result = {}
     for name in rows[0]["methods"]:
@@ -281,6 +278,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--steps", type=int, nargs="+", default=[6, 12, 64])
     parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--reachability-cache", action="store_true",
+                        help="also measure actual cold population and warm CCZ lookup")
     parser.add_argument("--sibling-metrics", action="store_true",
                         help="require SSIS and SakAnalytics checkouts on PYTHONPATH")
     args = parser.parse_args(argv)
@@ -303,6 +302,11 @@ def main(argv=None):
                       "repeats": args.repeats, "scope": "synthetic simple graphs",
                       "cache_measurement": "single fresh CCZ write and verified read per representation",
                       "memory": "not measured", "sibling_metrics": args.sibling_metrics}))
+    if args.reachability_cache:
+        for case in cases():
+            print(json.dumps({"kind": "reachability_cache",
+                              **measure_reachability_cache(case, graph_type, args.repeats)},
+                             sort_keys=True, allow_nan=False))
     for steps in args.steps:
         rows = [evaluate(case, steps, graph_type, repeats=args.repeats, cache=True,
                          waveform_compare=waveform_compare) for case in cases()]
