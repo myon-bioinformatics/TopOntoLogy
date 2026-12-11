@@ -410,3 +410,65 @@ report = cache.compare(ref_edges, obs_edges, sources,
 通常比較は観測を保存し、部分再探索は保存しないという契約の違いを含む。
 既存 CI の `REACHABILITY_INCREMENTAL_EVIDENCE` は再探索・再利用数と
 3 反復の時間を出す。速度は合否条件としない。
+
+
+## 計算トポロジー・位相的データ解析（TDA）
+
+`topolib.topology` は有限単体複体の小規模参照実装で、汎用グラフ演算は
+引き続き ONTO が担当します。F₂ の境界・余境界・持続性に共通する
+ビット集合の列簡約だけを専門側に置きます。
+
+| 分類 | Python API | 契約 |
+| --- | --- | --- |
+| 構造不変量 | `homology` | Betti 数・Euler 標数・単体数 |
+| 位相的構造 | `homology`, `cohomology` | F₂ のサイクル・コサイクル代表元 |
+| 高次接続構造 | `simplicial_complex`, `clique_complex` | 下方閉包、明示した無向単純投影 |
+| 多尺度分析 | `filtration`, `vietoris_rips` | 面の誕生順、ユークリッド距離の閾値 |
+| 持続性分析 | `persistent_homology` | 誕生・消滅、半開区間、無限は null |
+| 時系列構造分析 | `zigzag_persistence` | 包含・逆包含、包括的な時点番号の区間 |
+| 位相的類似度 | `bottleneck_distance`, `wasserstein_distance` | 次元別の図、L∞ ground metric、対角への対応 |
+| 構造の抽象化 | `mapper`, `reeb_graph` | グラフ上の pullback/nerve、有限単体複体上の区分線形スカラー |
+
+```python
+from itertools import combinations
+from topolib.topology import homology, persistent_homology, zigzag_persistence
+
+ring = list(combinations("abc", 2))
+disk = [("a", "b", "c")]
+assert homology(ring)["betti"] == [1, 1]
+assert homology(disk)["betti"] == [1, 0, 0]
+assert homology(list(combinations("abcd", 3)))["betti"] == [1, 0, 1]
+
+rows = [((v,), 0) for v in "abc"] + [(e, 1) for e in ring] + [(disk[0], 2)]
+diagram = persistent_homology(rows)
+zigzag = zigzag_persistence([ring, disk, ring])
+```
+
+三角閉路は辺だけなら穴 1、面を明示すると穴 0 です。クリーク複体は
+面の存在を**構成規則として仮定する**ので、関係が三つあるだけで実際の面や
+因果関係が観測されたことにはなりません。向きと並行関係はクリーク投影で
+失われるので、元の証拠は ONTO の typed graph/occurrence API に保持します。
+
+Rips の radius は最大辺長です。H₂ の消滅には 3 単体まで必要であり、
+切り詰めた複体で無限とされたバーは元空間の無限持続を意味しません。
+Zigzag は各隣接複体が包含可能な有限列の一般化ランクを厳密に求め、
+Möbius 反転で区間を復元します。追加と削除が同時に起きる観測には
+交差または和集合の中間点を呼び出し側が明示します。単なる Betti 時系列を
+Zigzag バーコードと呼びません。
+
+図の距離は同じホモロジー次元ごとに比較します。無限バーの数が異なると
+距離は infinity（Python の math.inf）です。Wasserstein の次数は 1–16 の
+整数、元の浮動小数点値から有理数で費用を作り ONTO の整数最小費用
+マッチングを使い、最後の根だけ浮動小数点に丸めます。
+Mapper は明示された閉区間被覆の誘導部分グラフの連結成分から実際の
+共通頂点で nerve を作る離散版です。Reeb は有限単体複体上の区分線形
+スカラーのレベル集合と区間内の連結を求め、平行辺を保持します。
+
+単体数（既定 2048、Zigzag は各時点 512）、Rips 点数 256、
+Zigzag 時点数 12、距離比較の総バー数 64 の明示的な予算を設けています。
+未対応は整数係数のねじれ・一般の係数体・多パラメータ持続性・
+大規模最適化・GUDHI 互換性・実運用性能です。標準ライブラリと既存 ONTO
+以外の依存、CLI、ワークフローは増やしません。
+
+参考: [GUDHI](https://gudhi.inria.fr/doc/latest/),
+[Generalized rank invariant and zigzag persistence](https://doi.org/10.1007/s00454-023-00584-z)。
