@@ -46,7 +46,7 @@ REAL_TAX = _real_root("TaxOntOy")
 REAL_OTL = _real_root("OnTautoLogy")
 
 # Stage the provider's package boundary, not a second list of its internal imports.
-OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/knowledgegraph.py"
+OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/graph_algorithms.py"
 OTL_CONDITIONS_PROVIDER = "ontautology_shared/pyth_conditions.py"
 
 
