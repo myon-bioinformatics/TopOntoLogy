@@ -1,7 +1,9 @@
 """Independent finite-complex oracles and cross-repository topology checks."""
-import math, unittest
+import math, random, unittest
 from itertools import combinations, permutations
 
+import _clear_roots
+import topontology  # resolves the canonical ONTO checkout for isolated test execution
 from onto import Graph
 from ontolib import graph_algorithms as ga
 from topolib import topology as t
@@ -57,6 +59,7 @@ class ComplexTests(unittest.TestCase):
         self.assertEqual(t.homology(t.clique_complex(g))["betti"], [2,0,0])
         self.assertEqual(t.homology(t.clique_complex(g, predicates=[]))["betti"], [4])
         self.assertEqual(g.edges, before)
+        self.assertEqual(t.homology(t.clique_complex(g))["betti"][0], len(ga.weakly_connected_components(g)))
         square = {"a": (0,0), "b": (1,0), "c": (1,1), "d": (0,1)}
         rows = t.vietoris_rips(square, 2, max_dimension=3)
         self.assertEqual(bars(t.persistent_homology(rows), 1), [(1, math.sqrt(2))])
@@ -123,6 +126,31 @@ class PersistenceTests(unittest.TestCase):
                              ([[],[]],{"max_steps":1}), ([[]],{"max_dimension":-1})):
             with self.assertRaises(ValueError):
                 t.zigzag_persistence(rows, **kwargs)
+
+    def test_generalized_rank_direct_sum_of_intervals(self):
+        # A type-A representation assembled independently as a direct sum
+        # of interval modules. Random basis permutations at each index and
+        # arrow orientation must not change the number of bars containing I.
+        rng = random.Random(2026)
+        for _ in range(12):
+            n = 5
+            intervals = []
+            for _ in range(8):
+                a = rng.randrange(n)
+                intervals.append((a, rng.randrange(a, n)))
+            basis = [[k for k, (a,b) in enumerate(intervals) if a<=i<=b]
+                     for i in range(n)]
+            for row in basis:
+                rng.shuffle(row)
+            arrows = []
+            for i in range(n-1):
+                a,b = (i,i+1) if rng.randrange(2) else (i+1,i)
+                columns = [1 << basis[b].index(k) if k in basis[b] else 0 for k in basis[a]]
+                arrows.append((a,b,columns))
+            for i in range(n):
+                for j in range(i,n):
+                    expected = sum(a<=i<=j<=b for a,b in intervals)
+                    self.assertEqual(t._generalized_rank([len(v) for v in basis],arrows,i,j),expected)
 
     def test_monotone_zigzag_matches_ordinary_barcode(self):
         rows = [((n,),0) for n in "abc"] + [(e,1) for e in combinations("abc",2)] + [(tuple("abc"),2)]
