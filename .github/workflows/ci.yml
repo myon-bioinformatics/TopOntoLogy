@@ -2,7 +2,6 @@ name: CI
 on:
   schedule:
     - cron: "51 20 * * *"  # 🔁 follow-main
-    - cron: "51 0-19,21-23 * * *"  # 📜 hourly: follow main only when the parent's AGENTS.md template moved
   push:
     branches: [main]
   pull_request:
@@ -15,7 +14,7 @@ concurrency:
 jobs:
   python-result-parity:
     name: Python result parity
-    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && github.event.schedule != '51 0-19,21-23 * * *' }}
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     permissions:
       contents: read
     runs-on: ubuntu-26.04
@@ -49,7 +48,7 @@ jobs:
   test:
     # 🔁 On schedule, test the commit follow-main produced (ONTO main + refreshed records), not the pre-sync main.
     needs: [follow-main]
-    if: ${{ (!cancelled() && (github.event_name != 'schedule' || needs.follow-main.outputs.result-commit-sha != '')) && (github.event.schedule != '51 0-19,21-23 * * *' || needs.follow-main.outputs.result-commit-sha != '') }}
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.outputs.result-commit-sha != '') }}
     outputs:
       commit-sha: ${{ steps.checkout.outputs.commit }}
     timeout-minutes: 30
@@ -119,7 +118,6 @@ jobs:
           retention-days: 14
 
   actionlint:
-    if: github.event.schedule != '51 0-19,21-23 * * *'
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
@@ -130,7 +128,7 @@ jobs:
     needs: [follow-main, test, actionlint, python-result-parity]
     # A failed scheduled sync skips test; the failure still dispatches (no tested commit), and the
     # candidate collector below keeps its own follow-main evidence.
-    if: ${{ (!cancelled() && (needs.test.result != 'skipped' || contains(needs.*.result, 'failure'))) && (github.event.schedule != '51 0-19,21-23 * * *' || needs.follow-main.outputs.result-commit-sha != '') }}
+    if: ${{ !cancelled() && (needs.test.result != 'skipped' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read
       actions: read
@@ -149,14 +147,13 @@ jobs:
     permissions:
       contents: write
     with:
-      agents-check-cron: "51 0-19,21-23 * * *"
       node-version: "26.15.0"
       junit-report: true
       check: uv run --no-project --with pytest==9.1.1 python -S scripts/ci_checks.py follow-main-check --junitxml="$RUNNER_TEMP/follow-main-junit.xml"
 
   follow-main-failure-identity:
     needs: [follow-main]
-    if: ${{ (!cancelled() && contains(needs.*.result, 'failure')) && (github.event.schedule != '51 0-19,21-23 * * *' || needs.follow-main.outputs.result-commit-sha != '') }}
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     permissions:
       contents: read
       actions: read
