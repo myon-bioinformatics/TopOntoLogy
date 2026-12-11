@@ -98,9 +98,11 @@ def confusion(expected, predicted, universe_size):
             "tn": universe_size - len(expected | predicted)}
 
 
-def timed(call, repeats):
+def timed(call, repeats, *, prepare=None):
     samples = []
     for _ in range(repeats):
+        if prepare is not None:
+            prepare()
         start = perf_counter_ns()
         result = call()
         samples.append(perf_counter_ns() - start)
@@ -232,6 +234,55 @@ def cache_scale_cases():
             yield Case(f"chain_{length}_sources_{count}", edges, observed, sources)
 
 
+def incremental_cases():
+    """Vary graph size and the fraction of sources touched by a local edit."""
+    for length in (8, 64, 256):
+        components = [tuple((f"{group}:{n}", f"{group}:{n + 1}") for n in range(length))
+                      for group in range(16)]
+        sources = tuple(f"{group}:0" for group in range(16))
+        reference = tuple(edge for component in components for edge in component)
+        for cuts in (1, 16):
+            observed = tuple(edge for group, component in enumerate(components)
+                             for i, edge in enumerate(component)
+                             if group >= cuts or i != length // 2)
+            yield Case(f"partitioned_{len(reference)}_cut_{cuts}", reference, observed, sources)
+
+
+def measure_incremental(case, graph_type, repeats=3):
+    """One new observed graph, with an identical warm reference in each trial.
+
+    The reference is prepared outside the timed interval for both modes.
+    Ordinary comparison inserts the new observed snapshot into LRU;
+    incremental comparison skips that insertion by contract.
+    """
+    truth = pair_changes(*(exact_snapshot(edges, case.sources, case.directed, graph_type)
+                           for edges in (case.reference, case.observed)))
+    methods = {}
+    report = None
+    for incremental in (False, True):
+        cache = None
+        def prepare():
+            nonlocal cache
+            cache = ReachabilityCache(memory_entries=2)
+            cache.snapshot(case.reference, case.sources, directed=case.directed)
+        def query():
+            return cache.compare(case.reference, case.observed, case.sources,
+                                 directed=case.directed, include_snapshots=False,
+                                 incremental=incremental)
+        result, timing = timed(query, repeats, prepare=prepare)
+        if any(set(result[k]) != truth[k] for k in truth):
+            raise AssertionError("incremental comparison changed exact reachability")
+        if not result["reference"]["cache_hit"]:
+            raise AssertionError("benchmark reference must be warm")
+        methods["incremental" if incremental else "full"] = timing
+        if incremental:
+            report = result["incremental"]
+    return {"case": case.name, "reference_edges": len(case.reference),
+            "sources": len(case.sources), "changed_edges": report["changed_edges"],
+            "recomputed_sources": len(report["recomputed_sources"]),
+            "reused_sources": len(report["reused_sources"]), "methods": methods}
+
+
 def measure_reachability_cache(case, graph_type, repeats=3):
     """Same input and exact diff for bare traversal and all three API modes."""
     def cold():
@@ -337,6 +388,10 @@ def main(argv=None):
         for case in (*cases(), *cache_scale_cases()):
             print(json.dumps({"kind": "reachability_cache",
                               **measure_reachability_cache(case, graph_type, args.repeats)},
+                             sort_keys=True, allow_nan=False))
+        for case in incremental_cases():
+            print(json.dumps({"kind": "incremental_reachability",
+                              **measure_incremental(case, graph_type, args.repeats)},
                              sort_keys=True, allow_nan=False))
     for steps in args.steps:
         rows = [evaluate(case, steps, graph_type, repeats=args.repeats, cache=True,
