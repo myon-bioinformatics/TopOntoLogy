@@ -45,6 +45,17 @@ REAL_ONTO = _real_root("ONTO")
 REAL_TAX = _real_root("TaxOntOy")
 REAL_OTL = _real_root("OnTautoLogy")
 
+# Stage the provider's package boundary, not a second list of its internal imports.
+OTL_GRAPH_PROVIDER = "ontautology_shared/_onto/knowledgegraph.py"
+OTL_CONDITIONS_PROVIDER = "ontautology_shared/pyth_conditions.py"
+
+
+def copy_otl_graph_sources(destination):
+    """Stage OTL's actual packages, including their pinned shared providers."""
+    for name in ("tautolib", "ontautology_shared"):
+        shutil.copytree(REAL_OTL / name, destination / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"))
+
 
 def _touch(path, text="marker\n"):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,8 +121,7 @@ class CliResolutionTests(unittest.TestCase):
             table = tax / TABLE
             shutil.copy(REAL_TAX / TABLE, table)
             otl = root / "OnTautoLogy"
-            otl.mkdir()
-            shutil.copytree(REAL_OTL / "tautolib", otl / "tautolib", ignore=shutil.ignore_patterns("__pycache__"))
+            copy_otl_graph_sources(otl)
             shutil.copytree(ROOT / "topolib", project / "topolib", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(ROOT / "topontology.py", project / "topontology.py")
             graph = ROOT / "tests/fixtures/graph.json"
