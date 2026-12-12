@@ -270,6 +270,14 @@ class CanonicalCommandTests(unittest.TestCase):
             sentinel = neighbour / "uncommitted.txt"
             sentinel.write_text("keep", encoding="utf-8")
             calls = []
+            recorded = []
+
+            def record(checked, parent_dir):
+                self.assertEqual(checked, root)
+                for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
+                    (parent_dir / name).mkdir()
+                recorded.append(parent_dir)
+                return {"gate": "passed"}
 
             def run(command, **kwargs):
                 calls.append(command.argv)
@@ -277,29 +285,28 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertNotEqual(candidate, root)
                 self.assertEqual((candidate / "candidate.txt").read_text(encoding="utf-8"), "pending update")
                 self.assertFalse((candidate / "untracked.txt").exists())
-                if command.argv[0] == "git":
-                    Path(command.argv[-1]).mkdir()
-                else:
-                    self.assertEqual(command.argv, (sys.executable, "-m", "pytest", "-q",
-                                                     "--noconftest", "--junitxml=" + str(output),
-                                                     "tests/test_candidate.py"))
-                    for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
-                        self.assertTrue((candidate.parent / name).is_dir())
-                    self.assertNotIn("ONTO_ROOT", kwargs["env"])
-                    self.assertNotIn("PYTEST_ADDOPTS", kwargs["env"])
-                    self.assertEqual(kwargs["env"]["PYTEST_DISABLE_PLUGIN_AUTOLOAD"], "1")
-                    output.write_text("<testsuite/>", encoding="utf-8")
+                self.assertEqual(command.argv, (sys.executable, "-m", "pytest", "-q",
+                                                 "--noconftest", "--junitxml=" + str(output),
+                                                 "tests/test_candidate.py"))
+                for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
+                    self.assertTrue((candidate.parent / name).is_dir())
+                self.assertNotIn("ONTO_ROOT", kwargs["env"])
+                self.assertNotIn("PYTEST_ADDOPTS", kwargs["env"])
+                self.assertEqual(kwargs["env"]["PYTEST_DISABLE_PLUGIN_AUTOLOAD"], "1")
+                output.write_text("<testsuite/>", encoding="utf-8")
 
             with patch.object(cli_args, "run_command_bytes",
                               return_value=SimpleNamespace(stdout=b"candidate.txt\0tests/test_candidate.py\0")), patch.object(
-                                  cli_args, "run_command", side_effect=run):
+                                  cli_args, "run_command", side_effect=run), patch.object(
+                                      ci_checks, "_record_checkout_scope", side_effect=record):
                 self.assertEqual(ci_checks.cmd_follow_main_check(root, output), 0)
                 with self.assertRaises(FileExistsError):
                     ci_checks.cmd_follow_main_check(root, output)
-            self.assertEqual(len(calls), 4)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(recorded), 1)
             self.assertEqual(output.read_text(encoding="utf-8"), "<testsuite/>")
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
-            self.assertFalse(Path(calls[0][-1]).exists())
+            self.assertFalse(recorded[0].exists())
 
     def test_candidate_native_junit_survives_failed_test_and_setup_failure_is_missing(self):
         import subprocess
@@ -323,12 +330,12 @@ class CanonicalCommandTests(unittest.TestCase):
             suite_runs = []
             setup_failed = False
 
+            def record(checked, parent_dir):
+                if setup_failed:
+                    raise subprocess.CalledProcessError(7, ("git",))
+                return {"gate": "passed"}
+
             def run(command, **kwargs):
-                if command.argv[0] == "git":
-                    if setup_failed:
-                        raise subprocess.CalledProcessError(7, command.argv)
-                    Path(command.argv[-1]).mkdir()
-                    return None
                 suite_runs.append(command.argv)
                 self.assertNotEqual(kwargs["cwd"], root)
                 self.assertTrue(kwargs["check"])
@@ -336,7 +343,8 @@ class CanonicalCommandTests(unittest.TestCase):
 
             with patch.object(cli_args, "run_command_bytes",
                               return_value=SimpleNamespace(stdout=b"tests/test_candidate.py\0")), patch.object(
-                                  cli_args, "run_command", side_effect=run):
+                                  cli_args, "run_command", side_effect=run), patch.object(
+                                      ci_checks, "_record_checkout_scope", side_effect=record):
                 for success in (True, False):
                     fixture.write_text("def test_observed():\n    assert " + str(success) + "\n",
                                        encoding="utf-8")
