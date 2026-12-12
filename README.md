@@ -183,7 +183,7 @@ uv run --no-project python -S -m unittest discover -s tests -v
 通常 CI の JUnit はイベント SHA、候補の JUnit は親の `tested-commit-sha` が示す
 実際の候補 SHA として別に収集します。候補 SHA が不明な場合やセットアップで XML が
 生成できなかった場合は推測で通常 CI の証跡を代用せず、既存の失敗申し送りを使います。
-候補の隣に取る ONTO・TaxOntOy・OnTautoLogy の checkout は、先に remote の HEAD で解決した commit を正確に取得し、宣言（解決した commit とその commit ヘッダーの tree）と観測（取得した checkout の HEAD と HEAD の tree）を、固定した NagoyAction の提供元（`scripts/ci_checks.py` の `NAGOYA_PROVIDER`）の `checkout_scope_report` で照合します。照合結果は `checkout-scope` で始まる 1 行の JSON としてログに出し、一致しない場合と判定できない場合は、テストを実行せずに失敗します。照合は同一性だけで、出どころの真正性、作業ツリーの清浄さ、テストの成功は示しません。
+候補の隣に取る ONTO・TaxOntOy・OnTautoLogy の checkout は、remote の HEAD（`cli_args.ls_remote` で解決し、40 桁の小文字 16 進でなければ失敗）から、先頭の親だけをたどった直近 100 コミットの中で最も新しい merge commit を正確に取得します。HEAD が squash commit や bot の commit でも、それをそのまま固定には使いません。merge commit が見つからなければ、HEAD に代えず失敗します。宣言（選んだ merge commit とその commit ヘッダーの tree）と観測（取得した checkout の HEAD と HEAD の tree）を、固定した NagoyAction の提供元（`scripts/ci_checks.py` の `NAGOYA_PROVIDER`）の `checkout_scope_report` で照合します。照合結果は、HEAD と選んだ commit と飛ばした件数とともに、`checkout-scope` で始まる 1 行の JSON としてログに出し、候補の native JUnit に `checkout_scope` という 1 件の testcase としても加えます（全文は system-out）。一致しない場合と判定できない場合は、その testcase が失敗になり、テストを実行せずに失敗します。この失敗は `follow-main-failure-identity` の既存の収集にそのまま流れます。照合は同一性だけで、出どころの真正性、作業ツリーの清浄さ、テストの成功は示しません。
 
 ## 時点の並び
 
