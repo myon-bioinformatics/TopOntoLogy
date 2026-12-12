@@ -256,7 +256,11 @@ class CheckoutScopeInJUnit(unittest.TestCase):
 
     def test_unreconciled_scope_is_printed_and_leaves_one_failed_case_before_the_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = FollowMainCheckoutScope.make_repository(Path(tmp) / "TopOntoLogy", {"candidate.txt": "candidate"})
+            root = Path(tmp) / "TopOntoLogy"
+            root.mkdir()
+            (root / "candidate.txt").write_text("candidate", encoding="utf-8")
+            git(root, "init", "-q")
+            git(root, "add", "-A")
             output = root / "candidate.xml"
             for gate in ("failed", "incomplete"):
                 evidence = evidence_for(gate, {"ONTO": False})
