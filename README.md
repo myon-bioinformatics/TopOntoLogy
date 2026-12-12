@@ -183,7 +183,7 @@ uv run --no-project python -S -m unittest discover -s tests -v
 通常 CI の JUnit はイベント SHA、候補の JUnit は親の `tested-commit-sha` が示す
 実際の候補 SHA として別に収集します。候補 SHA が不明な場合やセットアップで XML が
 生成できなかった場合は推測で通常 CI の証跡を代用せず、既存の失敗申し送りを使います。
-候補依存 checkout の独立した SHA/tree 照合は NagoyAction #132 の別工程です。
+候補の隣に取る ONTO・TaxOntOy・OnTautoLogy の checkout は、先に remote の HEAD で解決した commit を正確に取得し、宣言（解決した commit とその commit ヘッダーの tree）と観測（取得した checkout の HEAD と HEAD の tree）を、固定した NagoyAction の提供元（`scripts/ci_checks.py` の `NAGOYA_PROVIDER`）の `checkout_scope_report` で照合します。照合結果は `checkout-scope` で始まる 1 行の JSON としてログに出し、一致しない場合と判定できない場合は、テストを実行せずに失敗します。照合は同一性だけで、出どころの真正性、作業ツリーの清浄さ、テストの成功は示しません。
 
 ## 時点の並び
 

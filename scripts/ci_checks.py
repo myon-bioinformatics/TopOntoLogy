@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import argparse, difflib, hashlib, json, os, shutil, subprocess, sys, tempfile
+import argparse, difflib, hashlib, importlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -11,6 +11,15 @@ from topolib import load_cli_args
 
 cli_args = load_cli_args()
 expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
+GITHUB = "https://github.com/"
+OWNER = "myon-bioinformatics"
+DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
+# The exact NagoyAction provider of checkout_scope_report (same sparse provider checkout as Err-o-RoadRunner).
+NAGOYA_PROVIDER = {
+    "commit": "1d496d0abbaf77749a4f32af117dd12265bbe74e",
+    "tree": "fe0399b8971b3b2f09d25482b35cb3e40932a103",
+    "paths": ("/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py", "/nagoyalib/parallel.py"),
+}
 
 
 def _compare_output(committed: Path, actual: bytes, *, golden: dict[str, bytes]) -> None:
@@ -188,6 +197,66 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
     return 0
 
 
+def _git(cwd: Path, *args: str) -> str:
+    """Run one checked Git command and return its stripped text output."""
+    return cli_args.run_command_bytes(cli_args.Command(("git", *args)), cwd=cwd).stdout.decode("utf-8").strip()
+
+
+def _fetch_exact(checkout: Path, name: str, commit: str, paths: tuple[str, ...] = ()) -> None:
+    """Materialize one exact shallow commit; a nonempty paths selects a sparse, blob-filtered checkout."""
+    checkout.mkdir(parents=True)
+    _git(checkout, "init", "-q")
+    _git(checkout, "remote", "add", "origin", f"{GITHUB}{OWNER}/{name}")
+    if paths:
+        _git(checkout, "sparse-checkout", "set", "--no-cone", "--", *paths)
+    _git(checkout, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1",
+         *(("--filter=blob:none",) if paths else ()), "origin", commit)
+    _git(checkout, "checkout", "-q", "--detach", commit)
+
+
+def _checkout_identity(checkout: Path, name: str) -> dict[str, str]:
+    """Observe the repository, commit and root tree of an actual checkout."""
+    return {"id": name, "repository": _git(checkout, "config", "--get", "remote.origin.url").removeprefix(GITHUB),
+            "commit_sha": _git(checkout, "rev-parse", "HEAD"), "root_tree_sha": _git(checkout, "rev-parse", "HEAD^{tree}")}
+
+
+def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]:
+    """Declare the commit resolved before fetching, with the tree read from its raw commit header."""
+    header = _git(checkout, "cat-file", "commit", commit).split("\n", 1)[0]
+    return {"id": name, "repository": f"{OWNER}/{name}", "commit_sha": commit, "root_tree_sha": header.removeprefix("tree ")}
+
+
+def _record_checkout_scope(root: Path, parent: Path) -> dict:
+    """Fetch the dependency checkouts beside the candidate and reconcile their actual commit and tree identities.
+
+    The declared commit is resolved from the remote HEAD before the exact fetch, so a later main move is not
+    mixed in. The pinned NagoyAction provider supplies checkout_scope_report. Equality of identities only:
+    not authenticity, worktree cleanliness or native test success.
+    """
+    scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
+    provider = parent / "providers/NagoyAction"
+    _fetch_exact(provider, "NagoyAction", NAGOYA_PROVIDER["commit"], NAGOYA_PROVIDER["paths"])
+    declared = [{"id": "NagoyAction", "repository": f"{OWNER}/NagoyAction",
+                 "commit_sha": NAGOYA_PROVIDER["commit"], "root_tree_sha": NAGOYA_PROVIDER["tree"]}]
+    observed = [_checkout_identity(provider, "NagoyAction")]
+    if observed != declared:
+        raise RuntimeError("NagoyAction provider differs from its pin")
+    for name in DEPENDENCIES:
+        fields = _git(parent, "ls-remote", f"{GITHUB}{OWNER}/{name}", "HEAD").split()
+        if len(fields) != 2 or fields[1] != "HEAD":
+            raise ValueError("ambiguous remote HEAD: " + name)
+        checkout = parent / name
+        _fetch_exact(checkout, name, fields[0])
+        declared.append(_declared_identity(checkout, name, fields[0]))
+        observed.append(_checkout_identity(checkout, name))
+    sys.path.insert(0, str(provider))
+    try:
+        report_for = importlib.import_module("nagoyalib.role_tests").checkout_scope_report
+    finally:
+        sys.path.remove(str(provider))
+    return report_for(declared, observed, expected_scope=scope, observed_scope=scope)
+
+
 def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
     """Check candidate bytes once and preserve native JUnit outside the temporary layout."""
     junitxml = (root / junitxml).absolute()
@@ -210,9 +279,10 @@ def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
             target = candidate / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        for repository in ("ONTO", "TaxOntOy", "OnTautoLogy"):
-            dest = parent / repository
-            cli_args.run_command(cli_args.Command(["git", "clone", "-q", "--depth", "1", f"https://github.com/myon-bioinformatics/{repository}", str(dest)]), cwd=candidate, capture=False, check=True)
+        report = _record_checkout_scope(root, parent)
+        print("checkout-scope " + json.dumps(report, sort_keys=True, separators=(",", ":")), flush=True)
+        if report["gate"] != "passed":
+            raise SystemExit("candidate checkout scope " + report["gate"])
         env = os.environ.copy()
         for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH",
                     "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
