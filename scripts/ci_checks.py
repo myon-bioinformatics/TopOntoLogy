@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import argparse, difflib, hashlib, importlib, json, os, shutil, subprocess, sys, tempfile
+import argparse, difflib, hashlib, importlib, json, os, re, shutil, subprocess, sys, tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -14,6 +15,8 @@ expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scri
 GITHUB = "https://github.com/"
 OWNER = "myon-bioinformatics"
 DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
+# First-parent commits searched, from main's tip, for the newest merge commit (a squash or bot commit is no pin).
+HISTORY = 100
 # The exact NagoyAction provider of checkout_scope_report (same sparse provider checkout as Err-o-RoadRunner).
 NAGOYA_PROVIDER = {
     "commit": "1d496d0abbaf77749a4f32af117dd12265bbe74e",
@@ -202,16 +205,38 @@ def _git(cwd: Path, *args: str) -> str:
     return cli_args.run_command_bytes(cli_args.Command(("git", *args)), cwd=cwd).stdout.decode("utf-8").strip()
 
 
-def _fetch_exact(checkout: Path, name: str, commit: str, paths: tuple[str, ...] = ()) -> None:
-    """Materialize one exact shallow commit; a nonempty paths selects a sparse, blob-filtered checkout."""
+def _fetch(checkout: Path, name: str, commit: str, depth: int, paths: tuple[str, ...] = ()) -> None:
+    """Fetch one commit with its shallow, blob-less history; a nonempty paths selects a sparse checkout."""
     checkout.mkdir(parents=True)
     _git(checkout, "init", "-q")
     _git(checkout, "remote", "add", "origin", f"{GITHUB}{OWNER}/{name}")
     if paths:
         _git(checkout, "sparse-checkout", "set", "--no-cone", "--", *paths)
-    _git(checkout, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--no-recurse-submodules", "--depth=1",
-         *(("--filter=blob:none",) if paths else ()), "origin", commit)
-    _git(checkout, "checkout", "-q", "--detach", commit)
+    _git(checkout, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--no-recurse-submodules", f"--depth={depth}",
+         "--filter=blob:none", "origin", commit)
+
+
+def _remote_head(name: str) -> str:
+    """The full lowercase SHA-1 of a dependency's remote HEAD, through the shared cli_args.ls_remote."""
+    tip = cli_args.ls_remote(f"{OWNER}/{name}")
+    if tip is None:
+        raise ValueError("no unique remote HEAD: " + name)
+    if re.fullmatch(r"[0-9a-f]{40}", tip) is None:
+        raise ValueError("remote HEAD is not a full lowercase SHA-1: " + name)
+    return tip
+
+
+def _first_parent_merge(checkout: Path, name: str, tip: str) -> tuple[str, int]:
+    """The newest merge commit on the first-parent history of tip, and how many newer commits were passed over.
+
+    A tip that is a squash or bot commit is no pin: it has one parent and no pull request merge. Never fall back to it.
+    """
+    rows = [line.split() for line in _git(checkout, "rev-list", "--first-parent", "--parents",
+                                          f"--max-count={HISTORY}", tip).splitlines()]
+    for skipped, row in enumerate(rows):
+        if len(row) > 2:
+            return row[0], skipped
+    raise ValueError(f"no first-parent merge commit within {HISTORY} commits of {name} HEAD {tip}")
 
 
 def _checkout_identity(checkout: Path, name: str) -> dict[str, str]:
@@ -221,7 +246,7 @@ def _checkout_identity(checkout: Path, name: str) -> dict[str, str]:
 
 
 def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]:
-    """Declare the commit resolved before fetching, with the tree read from its raw commit header."""
+    """Declare the selected commit, with the tree read from its raw commit header."""
     header = _git(checkout, "cat-file", "commit", commit).split("\n", 1)[0]
     return {"id": name, "repository": f"{OWNER}/{name}", "commit_sha": commit, "root_tree_sha": header.removeprefix("tree ")}
 
@@ -229,32 +254,65 @@ def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]
 def _record_checkout_scope(root: Path, parent: Path) -> dict:
     """Fetch the dependency checkouts beside the candidate and reconcile their actual commit and tree identities.
 
-    The declared commit is resolved from the remote HEAD before the exact fetch, so a later main move is not
-    mixed in. The pinned NagoyAction provider supplies checkout_scope_report. Equality of identities only:
-    not authenticity, worktree cleanliness or native test success.
+    Each dependency is pinned to the newest first-parent merge commit of its remote HEAD, resolved before the exact
+    fetch so a later main move is not mixed in. The pinned NagoyAction provider supplies checkout_scope_report.
+    Equality of identities only: not authenticity, worktree cleanliness or native test success.
+    Returns the report with, per dependency, the tip and the number of newer commits passed over.
     """
     scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
     provider = parent / "providers/NagoyAction"
-    _fetch_exact(provider, "NagoyAction", NAGOYA_PROVIDER["commit"], NAGOYA_PROVIDER["paths"])
+    _fetch(provider, "NagoyAction", NAGOYA_PROVIDER["commit"], 1, NAGOYA_PROVIDER["paths"])
+    _git(provider, "checkout", "-q", "--detach", NAGOYA_PROVIDER["commit"])
     declared = [{"id": "NagoyAction", "repository": f"{OWNER}/NagoyAction",
                  "commit_sha": NAGOYA_PROVIDER["commit"], "root_tree_sha": NAGOYA_PROVIDER["tree"]}]
     observed = [_checkout_identity(provider, "NagoyAction")]
     if observed != declared:
         raise RuntimeError("NagoyAction provider differs from its pin")
+    selection = []
     for name in DEPENDENCIES:
-        fields = _git(parent, "ls-remote", f"{GITHUB}{OWNER}/{name}", "HEAD").split()
-        if len(fields) != 2 or fields[1] != "HEAD":
-            raise ValueError("ambiguous remote HEAD: " + name)
+        tip = _remote_head(name)
         checkout = parent / name
-        _fetch_exact(checkout, name, fields[0])
-        declared.append(_declared_identity(checkout, name, fields[0]))
+        _fetch(checkout, name, tip, HISTORY + 1)
+        merge, skipped = _first_parent_merge(checkout, name, tip)
+        _git(checkout, "checkout", "-q", "--detach", merge)
+        selection.append({"id": name, "tip": tip, "selected": merge, "skipped_first_parent": skipped})
+        declared.append(_declared_identity(checkout, name, merge))
         observed.append(_checkout_identity(checkout, name))
     sys.path.insert(0, str(provider))
     try:
         report_for = importlib.import_module("nagoyalib.role_tests").checkout_scope_report
     finally:
         sys.path.remove(str(provider))
-    return report_for(declared, observed, expected_scope=scope, observed_scope=scope)
+    return {"report": report_for(declared, observed, expected_scope=scope, observed_scope=scope), "selection": selection}
+
+
+def _attach_checkout_scope(junitxml: Path, evidence: dict, *, create: bool) -> None:
+    """Add the reconciliation to the candidate's native JUnit as one testcase, so a mismatch is a failure identity.
+
+    The full evidence stays in the testcase's system-out of the preserved raw report. create starts a report when the
+    gate stopped the candidate tests; otherwise an existing report is extended and a missing one stays missing.
+    """
+    report = evidence["report"]
+    case = ET.Element("testcase", classname="topontology.follow_main", name="checkout_scope", time="0")
+    unmatched = sorted(name for name, verdict in report["verdicts"].items() if verdict is not True)
+    if report["gate"] != "passed":
+        ET.SubElement(case, "failure", message="checkout scope gate " + report["gate"] + ": " + ", ".join(unmatched))
+    ET.SubElement(case, "system-out").text = json.dumps(evidence, sort_keys=True, separators=(",", ":"))
+    if os.path.lexists(junitxml):
+        tree = ET.parse(junitxml)
+    elif create:
+        suite = ET.Element("testsuites", name="topontology follow-main")
+        ET.SubElement(suite, "testsuite", name="checkout scope", tests="0", failures="0", errors="0", skipped="0")
+        tree = ET.ElementTree(suite)
+    else:
+        return
+    suite = tree.getroot().find("testsuite")
+    if tree.getroot().tag != "testsuites" or suite is None:
+        raise ValueError("unexpected candidate JUnit structure")
+    suite.append(case)
+    for key, counted in (("tests", True), ("failures", report["gate"] != "passed")):
+        suite.set(key, str(int(suite.get(key, "0")) + counted))
+    tree.write(junitxml, encoding="utf-8", xml_declaration=True)
 
 
 def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
@@ -279,17 +337,21 @@ def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
             target = candidate / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        report = _record_checkout_scope(root, parent)
-        print("checkout-scope " + json.dumps(report, sort_keys=True, separators=(",", ":")), flush=True)
-        if report["gate"] != "passed":
-            raise SystemExit("candidate checkout scope " + report["gate"])
+        evidence = _record_checkout_scope(root, parent)
+        print("checkout-scope " + json.dumps(evidence, sort_keys=True, separators=(",", ":")), flush=True)
+        if evidence["report"]["gate"] != "passed":
+            _attach_checkout_scope(junitxml, evidence, create=True)
+            raise SystemExit("candidate checkout scope " + evidence["report"]["gate"])
         env = os.environ.copy()
         for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH",
                     "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
             env.pop(key, None)
         env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-        cli_args.run_command(_native_test_command(candidate, junitxml),
-                             cwd=candidate, env=env, capture=False, check=True)
+        try:
+            cli_args.run_command(_native_test_command(candidate, junitxml),
+                                 cwd=candidate, env=env, capture=False, check=True)
+        finally:  # Failed candidate tests keep their native report, with the reconciliation beside them.
+            _attach_checkout_scope(junitxml, evidence, create=False)
     return 0
 
 

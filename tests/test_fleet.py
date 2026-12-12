@@ -251,8 +251,10 @@ class CanonicalCommandTests(unittest.TestCase):
         self.assertFalse(partial["passed"], partial)
 
     def test_follow_main_checks_candidate_bytes_without_deleting_neighbours(self):
+        import json
         import sys
         import tempfile
+        import xml.etree.ElementTree as ET
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -271,13 +273,14 @@ class CanonicalCommandTests(unittest.TestCase):
             sentinel.write_text("keep", encoding="utf-8")
             calls = []
             recorded = []
+            evidence = {"report": {"gate": "passed", "verdicts": {"ONTO": True}}, "selection": []}
 
             def record(checked, parent_dir):
                 self.assertEqual(checked, root)
                 for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
                     (parent_dir / name).mkdir()
                 recorded.append(parent_dir)
-                return {"gate": "passed"}
+                return evidence
 
             def run(command, **kwargs):
                 calls.append(command.argv)
@@ -293,7 +296,8 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertNotIn("ONTO_ROOT", kwargs["env"])
                 self.assertNotIn("PYTEST_ADDOPTS", kwargs["env"])
                 self.assertEqual(kwargs["env"]["PYTEST_DISABLE_PLUGIN_AUTOLOAD"], "1")
-                output.write_text("<testsuite/>", encoding="utf-8")
+                output.write_text('<testsuites><testsuite name="pytest" tests="1" failures="0"><testcase name="t"/></testsuite></testsuites>',
+                                  encoding="utf-8")
 
             with patch.object(cli_args, "run_command_bytes",
                               return_value=SimpleNamespace(stdout=b"candidate.txt\0tests/test_candidate.py\0")), patch.object(
@@ -304,7 +308,11 @@ class CanonicalCommandTests(unittest.TestCase):
                     ci_checks.cmd_follow_main_check(root, output)
             self.assertEqual(len(calls), 1)
             self.assertEqual(len(recorded), 1)
-            self.assertEqual(output.read_text(encoding="utf-8"), "<testsuite/>")
+            suite, = ET.parse(output).getroot().iter("testsuite")
+            self.assertEqual((suite.get("tests"), suite.get("failures")), ("2", "0"))
+            scope = suite.findall("testcase")[-1]
+            self.assertEqual(scope.get("name"), "checkout_scope")
+            self.assertEqual(json.loads(scope.find("system-out").text), evidence)
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
             self.assertFalse(recorded[0].exists())
 
@@ -333,7 +341,7 @@ class CanonicalCommandTests(unittest.TestCase):
             def record(checked, parent_dir):
                 if setup_failed:
                     raise subprocess.CalledProcessError(7, ("git",))
-                return {"gate": "passed"}
+                return {"report": {"gate": "passed", "verdicts": {}}, "selection": []}
 
             def run(command, **kwargs):
                 suite_runs.append(command.argv)
@@ -354,9 +362,12 @@ class CanonicalCommandTests(unittest.TestCase):
                         with self.assertRaises(subprocess.CalledProcessError) as failed:
                             ci_checks.cmd_follow_main_check(root, report)
                         self.assertEqual(failed.exception.returncode, 1)
-                    case, = ET.parse(report).getroot().iter("testcase")
-                    self.assertEqual(case.attrib["name"], "test_observed")
-                    self.assertEqual(case.find("failure") is None, success)
+                    suite = ET.parse(report).getroot().find("testsuite")
+                    cases = {case.attrib["name"]: case for case in suite.iter("testcase")}
+                    self.assertEqual(sorted(cases), ["checkout_scope", "test_observed"])
+                    self.assertEqual(cases["test_observed"].find("failure") is None, success)
+                    self.assertIsNone(cases["checkout_scope"].find("failure"))
+                    self.assertEqual((suite.get("tests"), suite.get("failures")), ("2", "0" if success else "1"))
                     report.unlink()
                 setup_failed = True
                 with self.assertRaises(subprocess.CalledProcessError) as failed:
