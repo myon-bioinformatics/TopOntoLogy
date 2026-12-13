@@ -110,9 +110,12 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 class ParityDependencyTests(unittest.TestCase):
     def test_parity_uses_pinned_onto_and_declarative_ci_scripts(self):
         workflow = fleet.workflow_job(ROOT, "python-result-parity")
-        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified\n          path: .parity/ONTO", workflow)
-        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: .parity/OnTautoLogy", workflow)
+        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified\n          path: ONTO", workflow)
+        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: OnTautoLogy", workflow)
         self.assertIn("compare-python-results@main", workflow)
+        self.assertIn("repository: myon-bioinformatics/TaxOntOy", workflow)
+        self.assertIn("sparse-checkout: otl-relations.json", workflow)
+        self.assertIn("uv run --no-project --managed-python --python 3.12 -- python -B -S -m unittest discover -s tests -p test_onto_relocation.py -v", workflow)
         ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for subcommand in ("inference", "regenerate", "taxontoy-table", "coverage", "follow-main-check"):
             self.assertIn(f"scripts/ci_checks.py {subcommand}", ci_text)
