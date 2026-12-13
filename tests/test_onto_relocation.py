@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -41,6 +42,9 @@ class OntoRelocationTests(unittest.TestCase):
             layout = {name: name for name in names}
 
             def observe(workspace, placements):
+                # The consumer's working directory moves with its declared inputs.
+                # Keep the public provenance paths relative to that directory.
+                cwd = placements["topontology.py"].parent
                 # Only OS bootstrap variables are inherited, never tokens, provider
                 # roots or Python search paths. Temporary writes stay in the snapshot.
                 env = cli_args.build_env({
@@ -52,8 +56,8 @@ class OntoRelocationTests(unittest.TestCase):
                     sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8",
                     str(placements["topontology.py"]), "tests/fixtures/graph.json",
                     "demo", "--classification", "tests/fixtures/classes.json", "--format", "canonical",
-                    "--onto-root", str(placements["ONTO/ontolib/__init__.py"].parents[1].relative_to(workspace)),
-                    "--otl-root", str(placements["OnTautoLogy/tautolib/__init__.py"].parents[1].relative_to(workspace))]), cwd=workspace,
+                    "--onto-root", os.path.relpath(placements["ONTO/ontolib/__init__.py"].parents[1], cwd),
+                    "--otl-root", os.path.relpath(placements["OnTautoLogy/tautolib/__init__.py"].parents[1], cwd)]), cwd=cwd,
                     env=env, timeout=30, max_output_bytes=1_000_000)
                 self.assertEqual(json.loads(result.stdout)["classes"]["hierarchy"]["independent_cycles"], 1)
                 return result.stdout
@@ -78,6 +82,27 @@ class OntoRelocationTests(unittest.TestCase):
             self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
             moved_paths = sum(name.startswith(("ONTO/", "OnTautoLogy/")) for name in clean)
             self.assertEqual(report["mutation_plan"]["relative_paths_changed"], moved_paths)
+
+            # First rename the launcher alone, then move the consumer (including
+            # its cwd and input tree) and both providers. The JSON provenance
+            # must remain byte-for-byte identical, not normalized after the run.
+            entry_only = {**clean, "topontology.py": "renamed_entry.py"}
+            combined = {
+                name: (target if name.startswith(("ONTO/", "OnTautoLogy/"))
+                       else "consumer/" + entry_only[name])
+                for name, target in relocated.items()
+            }
+            for placement in (entry_only, combined):
+                with self.subTest(launcher=placement["topontology.py"]):
+                    moved = xprobe.relocation_probe(stage, placement, observe=observe)
+                    self.assertEqual(moved["status"], "pass", moved)
+                    self.assertTrue(moved["candidate_attempted"])
+                    self.assertEqual(moved["baseline_snapshot_sha256"], report["baseline_snapshot_sha256"])
+                    self.assertEqual(moved["baseline_sha256"], report["baseline_sha256"])
+                    self.assertEqual(moved["relocated_sha256"], report["baseline_sha256"])
+                    self.assertEqual(moved["mutation_plan"]["relative_paths_changed"],
+                                     sum(name != target for name, target in placement.items()))
+                    self.assertEqual(moved["mutation_plan"]["contents_changed"], 0)
 
             # Rename an internal function and its real call site together. Public
             # CLI arguments, the provider contracts and canonical JSON stay fixed.
@@ -156,6 +181,36 @@ class OntoRelocationTests(unittest.TestCase):
                                                     delete_files=["OnTautoLogy/" + provider])
                     self.assertTrue(result["candidate_attempted"], result)
                     self.assertEqual(result["status"], "deletion_failed", result)
+            # Removing the actual resolver import is a different fault from
+            # removing the old layout. Check the error, not just any failure.
+            failures = []
+
+            def observe_import_deletion(workspace, placements):
+                try:
+                    return observe(workspace, placements)
+                except subprocess.CalledProcessError as error:
+                    failures.append((error.returncode, error.stderr))
+                    raise
+
+            for trial_layout, deletion in ((clean, {}), (layout, {"delete_files": legacy})):
+                with self.subTest(remove_legacy=bool(deletion)):
+                    failures.clear()
+                    removed = xprobe.relocation_probe(
+                        stage, trial_layout, observe=observe_import_deletion,
+                        python_import_deletions={"topontology.py": ["onto_path"]}, **deletion)
+                    self.assertEqual(removed["status"], "deletion_failed", removed)
+                    self.assertTrue(removed["candidate_attempted"])
+                    self.assertEqual(removed["baseline_sha256"], report["baseline_sha256"])
+                    self.assertEqual(removed["deleted_imports"], {"topontology.py": ["onto_path"]})
+                    self.assertEqual(removed["mutation_plan"]["contents_changed"], 1)
+                    self.assertEqual(removed["mutation_plan"]["files_removed"], len(deletion.get("delete_files", ())))
+                    self.assertEqual(removed["error_type"], "CalledProcessError")
+                    self.assertEqual(len(failures), 1)
+                    self.assertEqual(failures[0][0], 1)
+                    self.assertIn(b"NameError", failures[0][1])
+                    self.assertIn(b"onto_path", failures[0][1])
+                    self.assertEqual((stage / "topontology.py").read_bytes(), original_cli)
+
             resolver = stage / "topolib/onto_path.py"
             original = resolver.read_text(encoding="utf-8")
             mutant = original.replace('ONTO_MARKER = "ontolib/knowledgegraph.py"',
