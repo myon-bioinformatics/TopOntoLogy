@@ -17,11 +17,12 @@ OWNER = "myon-bioinformatics"
 DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
 # First-parent commits searched, from main's tip, for the newest merge commit (a squash or bot commit is no pin).
 HISTORY = 100
-# The exact NagoyAction provider of checkout_scope_report (same sparse provider checkout as Err-o-RoadRunner).
+# One pinned sparse checkout provides checkout_scope_report and its locked gh_identity observer.
 NAGOYA_PROVIDER = {
-    "commit": "1d496d0abbaf77749a4f32af117dd12265bbe74e",
-    "tree": "fe0399b8971b3b2f09d25482b35cb3e40932a103",
-    "paths": ("/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py", "/nagoyalib/parallel.py"),
+    "commit": "92f947bbede2a78352d65a3eb24f6db3d1011db6",
+    "tree": "62a5993f0760953318124079fd06f9daba11f24b",
+    "paths": ("/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py", "/nagoyalib/parallel.py",
+              "/vendor/gh_identity.py"),
 }
 
 
@@ -251,6 +252,20 @@ def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]
     return {"id": name, "repository": f"{OWNER}/{name}", "commit_sha": commit, "root_tree_sha": header.removeprefix("tree ")}
 
 
+def _candidate_scope(root: Path, provider: Path) -> tuple[str, dict[str, str]]:
+    """Keep local checks commit-scoped. Actions metadata describes the attempt, never the candidate SHA."""
+    scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
+    if (os.environ.get("GITHUB_ACTIONS") != "true" and "GITHUB_RUN_ID" not in os.environ
+            and "GITHUB_RUN_ATTEMPT" not in os.environ):
+        return scope, {}
+    ghi = cli_args.load_vendored("topontology_gh_identity", provider / "vendor/gh_identity.py")
+    identity = ghi.actions_environment_identity()
+    run, attempt = identity["run_id"], identity["run_attempt"]
+    if not run or not attempt:
+        raise ValueError("missing or invalid GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT")
+    return f"{scope}/run-{run}/attempt-{attempt}", {"run_id": run, "run_attempt": attempt}
+
+
 def _record_checkout_scope(root: Path, parent: Path) -> dict:
     """Fetch the dependency checkouts beside the candidate and reconcile their actual commit and tree identities.
 
@@ -259,7 +274,6 @@ def _record_checkout_scope(root: Path, parent: Path) -> dict:
     Equality of identities only: not authenticity, worktree cleanliness or native test success.
     Returns the report with, per dependency, the tip and the number of newer commits passed over.
     """
-    scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
     provider = parent / "providers/NagoyAction"
     _fetch(provider, "NagoyAction", NAGOYA_PROVIDER["commit"], 1, NAGOYA_PROVIDER["paths"])
     _git(provider, "checkout", "-q", "--detach", NAGOYA_PROVIDER["commit"])
@@ -268,6 +282,7 @@ def _record_checkout_scope(root: Path, parent: Path) -> dict:
     observed = [_checkout_identity(provider, "NagoyAction")]
     if observed != declared:
         raise RuntimeError("NagoyAction provider differs from its pin")
+    expected_scope, _ = _candidate_scope(root, provider)
     selection = []
     for name in DEPENDENCIES:
         tip = _remote_head(name)
@@ -283,7 +298,9 @@ def _record_checkout_scope(root: Path, parent: Path) -> dict:
         report_for = importlib.import_module("nagoyalib.role_tests").checkout_scope_report
     finally:
         sys.path.remove(str(provider))
-    return {"report": report_for(declared, observed, expected_scope=scope, observed_scope=scope), "selection": selection}
+    observed_scope, attempt = _candidate_scope(root, provider)
+    report = report_for(declared, observed, expected_scope=expected_scope, observed_scope=observed_scope)
+    return {"report": report, "selection": selection, **attempt}
 
 
 def _attach_checkout_scope(junitxml: Path, evidence: dict, *, create: bool) -> None:

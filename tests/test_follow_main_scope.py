@@ -21,7 +21,9 @@ xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
 
 # A faithful miniature of the provider call: equal identity and scope pass, anything else fails.
 PROVIDER_STUB = '''def checkout_scope_report(declared, observed, *, expected_scope, observed_scope):
-    same = declared == observed and expected_scope == observed_scope
+    if expected_scope != observed_scope:
+        raise ValueError("checkout attempt scope mismatch")
+    same = declared == observed
     return {"gate": "passed" if same else "failed", "scope": expected_scope,
             "declared": declared, "observed": observed,
             "verdicts": {row["id"]: row in observed for row in declared}}
@@ -32,6 +34,11 @@ PROVIDER_FILES = {
     "nagoyalib/__init__.py": "",
     "nagoyalib/parallel.py": "",
     "nagoyalib/role_tests.py": PROVIDER_STUB,
+    "vendor/gh_identity.py": '''import os
+def actions_environment_identity():
+    return {"run_id": {"123": "123"}.get(os.getenv("GITHUB_RUN_ID")),
+            "run_attempt": {"1": "1", "2": "2"}.get(os.getenv("GITHUB_RUN_ATTEMPT"))}
+''',
 }
 PYTEST_REPORT = ('<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests">'
                  '<testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3">'
@@ -62,6 +69,8 @@ class FollowMainCheckoutScope(unittest.TestCase):
                                               "GIT_TERMINAL_PROMPT": "0"})
         environment.start()
         self.addCleanup(environment.stop)
+        for key in ("GITHUB_ACTIONS", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+            os.environ.pop(key, None)
         modules = patch.dict(sys.modules)
         modules.start()
         self.addCleanup(modules.stop)
@@ -121,6 +130,8 @@ class FollowMainCheckoutScope(unittest.TestCase):
         report = evidence["report"]
         self.assertEqual(report["gate"], "passed")
         self.assertEqual(report["scope"], "follow-main-check/" + git(self.candidate, "rev-parse", "HEAD"))
+        self.assertNotIn("run_id", evidence)
+        self.assertNotIn("run_attempt", evidence)
         self.assertEqual([row["id"] for row in report["declared"]], ["NagoyAction", *ci_checks.DEPENDENCIES])
         self.assertEqual(report["declared"], report["observed"])
         for row in report["observed"]:
@@ -142,12 +153,63 @@ class FollowMainCheckoutScope(unittest.TestCase):
         self.assertFalse((self.parent / "ONTO/plain0.txt").exists())
         self.assertEqual((self.parent / "ONTO/feature.txt").read_text(encoding="utf-8"), "feature")
         self.assertEqual(sorted(path.name for path in (self.parent / "providers/NagoyAction").iterdir() if path.name != ".git"),
-                         ["nagoyaction.py", "nagoyalib"])
+                         ["nagoyaction.py", "nagoyalib", "vendor"])
         self.assertNotIn(str(self.parent / "providers/NagoyAction"), sys.path)
+
+    def test_run_attempt_binds_candidate_head_in_log_and_junit_on_gate_failure(self):
+        head = git(self.candidate, "rev-parse", "HEAD")
+        report = self.tmp / "candidate.xml"
+        printed = io.StringIO()
+        observe = ci_checks._checkout_identity
+
+        def tampered(checkout, name):
+            row = observe(checkout, name)
+            return dict(row, root_tree_sha="0" * 40) if name == "TaxOntOy" else row
+
+        with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2",
+                        GITHUB_SHA="a" * 40), contextlib.redirect_stdout(printed), \
+                patch.object(ci_checks, "_checkout_identity", tampered):
+            with self.assertRaisesRegex(SystemExit, "candidate checkout scope failed"):
+                ci_checks.cmd_follow_main_check(self.candidate, report)
+        evidence = json.loads(printed.getvalue().removeprefix("checkout-scope "))
+        self.assertEqual(evidence["report"]["gate"], "failed")
+        self.assertEqual((evidence["run_id"], evidence["run_attempt"]), ("123", "2"))
+        self.assertEqual(evidence["report"]["scope"], f"follow-main-check/{head}/run-123/attempt-2")
+        self.assertEqual(json.loads(ET.parse(report).findtext(".//testcase/system-out")), evidence)
+
+    def test_invalid_or_missing_attempt_stops_before_dependency_fetch_and_junit(self):
+        report = self.tmp / "candidate.xml"
+        for run, attempt in ((None, None), ("123", None), (None, "1"), ("0", "1"), ("123", "-1")):
+            environment = {"GITHUB_ACTIONS": "true"}
+            if run is not None:
+                environment["GITHUB_RUN_ID"] = run
+            if attempt is not None:
+                environment["GITHUB_RUN_ATTEMPT"] = attempt
+            with self.subTest(run=run, attempt=attempt), patch.dict(os.environ, environment), \
+                    patch.dict(sys.modules), patch.object(ci_checks, "_remote_head") as resolve:
+                with self.assertRaisesRegex(ValueError, "GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT"):
+                    ci_checks.cmd_follow_main_check(self.candidate, report)
+                resolve.assert_not_called()
+                self.assertFalse(report.exists())
+
+    def test_changed_attempt_cannot_reuse_same_candidate_scope(self):
+        resolve = ci_checks._remote_head
+
+        def changed(name):
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            return resolve(name)
+
+        with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1"), \
+                patch.object(ci_checks, "_remote_head", changed):
+            with self.assertRaisesRegex(ValueError, "checkout attempt scope mismatch"):
+                ci_checks._record_checkout_scope(self.candidate, self.parent)
 
     def test_a_tip_that_is_itself_a_merge_is_pinned_without_skipping(self):
         self.replace_dependency("TaxOntOy", after=0)
-        evidence = ci_checks._record_checkout_scope(self.candidate, self.parent)
+        with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1"):
+            evidence = ci_checks._record_checkout_scope(self.candidate, self.parent)
+        self.assertEqual(evidence["report"]["gate"], "passed")
+        self.assertEqual((evidence["run_id"], evidence["run_attempt"]), ("123", "1"))
         row, = (row for row in evidence["selection"] if row["id"] == "TaxOntOy")
         self.assertEqual((row["tip"], row["selected"], row["skipped_first_parent"]),
                          (self.merges["TaxOntOy"],) * 2 + (0,))
@@ -183,17 +245,6 @@ class FollowMainCheckoutScope(unittest.TestCase):
         git(self.remotes, "init", "-q", "--bare", "TaxOntOy")
         with self.assertRaisesRegex(ValueError, "no unique remote HEAD: TaxOntOy"):
             ci_checks._record_checkout_scope(self.candidate, self.parent)
-
-    def test_a_differing_observation_fails_the_gate_instead_of_passing(self):
-        observe = ci_checks._checkout_identity
-
-        def tampered(checkout, name):
-            row = observe(checkout, name)
-            return dict(row, root_tree_sha="0" * 40) if name == "TaxOntOy" else row
-
-        with patch.object(ci_checks, "_checkout_identity", tampered):
-            evidence = ci_checks._record_checkout_scope(self.candidate, self.parent)
-        self.assertEqual(evidence["report"]["gate"], "failed")
 
     def test_provider_that_differs_from_its_pin_is_never_imported(self):
         with patch.object(ci_checks, "NAGOYA_PROVIDER", dict(self.pin, tree="0" * 40)):
