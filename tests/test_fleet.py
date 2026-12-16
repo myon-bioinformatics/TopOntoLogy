@@ -17,7 +17,7 @@ class VendorLock(unittest.TestCase):
             "AGENTS.md": (fleet.PARENT, "templates/agents/TopOntoLogy.md"),
             "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
             "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
-            "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cacherecycle.py"),
+            "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cccc.py"),
             "vendor/CCCC-LICENSE": ("myon-bioinformatics/CaChereCyCle", "LICENSE"),
             "tests/xprobe.py": ("myon-bioinformatics/xprobe", "xprobe.py"),
             "tests/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
