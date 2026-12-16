@@ -19,8 +19,8 @@ DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
 HISTORY = 100
 # One pinned sparse checkout provides checkout_scope_report and its locked gh_identity observer.
 NAGOYA_PROVIDER = {
-    "commit": "92f947bbede2a78352d65a3eb24f6db3d1011db6",
-    "tree": "62a5993f0760953318124079fd06f9daba11f24b",
+    "commit": "fcb802d2bb90502cfe9b8451315893f478a76822",
+    "tree": "9a571e79c0820db7555a401c74010ad4f3fcc038",
     "paths": ("/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py", "/nagoyalib/parallel.py",
               "/vendor/gh_identity.py"),
 }
@@ -222,7 +222,7 @@ def _remote_head(name: str) -> str:
     tip = cli_args.ls_remote(f"{OWNER}/{name}")
     if tip is None:
         raise ValueError("no unique remote HEAD: " + name)
-    if re.fullmatch(r"[0-9a-f]{40}", tip) is None:
+    if tip == "0" * 40 or re.fullmatch(r"[0-9a-f]{40}", tip) is None:
         raise ValueError("remote HEAD is not a full lowercase SHA-1: " + name)
     return tip
 

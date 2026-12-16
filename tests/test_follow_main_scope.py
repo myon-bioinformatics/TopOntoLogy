@@ -19,7 +19,7 @@ cli_args = load_cli_args()
 ci_checks = cli_args.load_vendored("topontology_ci_checks", ROOT / "scripts/ci_checks.py")
 xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
 
-# A faithful miniature of the provider call: equal identity and scope pass, anything else fails.
+# The stub models equality and scope only. Malformed object IDs are setup errors in the real provider.
 PROVIDER_STUB = '''def checkout_scope_report(declared, observed, *, expected_scope, observed_scope):
     if expected_scope != observed_scope:
         raise ValueError("checkout attempt scope mismatch")
@@ -164,7 +164,7 @@ class FollowMainCheckoutScope(unittest.TestCase):
 
         def tampered(checkout, name):
             row = observe(checkout, name)
-            return dict(row, root_tree_sha="0" * 40) if name == "TaxOntOy" else row
+            return dict(row, root_tree_sha="f" * 40) if name == "TaxOntOy" else row
 
         with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2",
                         GITHUB_SHA="a" * 40), contextlib.redirect_stdout(printed), \
@@ -232,7 +232,7 @@ class FollowMainCheckoutScope(unittest.TestCase):
             self.assertEqual(ci_checks._record_checkout_scope(self.candidate, self.parent)["selection"][0]["skipped_first_parent"], 1)
 
     def test_remote_head_is_a_full_lowercase_sha_or_nothing(self):
-        for tip in ("A" * 40, "a" * 39, "a" * 64, "g" * 40, ""):
+        for tip in ("0" * 40, "A" * 40, "a" * 39, "a" * 64, "g" * 40, ""):
             with self.subTest(tip=tip), patch.object(cli_args, "ls_remote", return_value=tip):
                 with self.assertRaisesRegex(ValueError, "remote HEAD is not a full lowercase SHA-1: ONTO"):
                     ci_checks._remote_head("ONTO")
@@ -256,6 +256,7 @@ class FollowMainCheckoutScope(unittest.TestCase):
         for key in ("commit", "tree"):
             with self.subTest(key=key):
                 self.assertRegex(REAL_PIN[key], r"^[0-9a-f]{40}$")
+                self.assertNotEqual(REAL_PIN[key], "0" * 40)
         self.assertEqual(set(REAL_PIN["paths"]), {"/" + name for name in PROVIDER_FILES})
 
 
