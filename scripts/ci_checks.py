@@ -240,8 +240,14 @@ def _first_parent_merge(checkout: Path, name: str, tip: str) -> tuple[str, int]:
     raise ValueError(f"no first-parent merge commit within {HISTORY} commits of {name} HEAD {tip}")
 
 
-def _checkout_identity(checkout: Path, name: str) -> dict[str, str]:
-    """Observe the repository, commit and root tree of an actual checkout."""
+def _checkout_identity(checkout: Path, name: str, ghi) -> dict[str, str]:
+    identity = ghi.checkout_tree_identity(checkout)
+    return {"id": name, **{key: identity[key] for key in ("repository", "commit_sha", "root_tree_sha")}}
+
+
+def _provider_identity(checkout: Path) -> dict[str, str]:
+    """Verify the provider independently before executing its code."""
+    name = "NagoyAction"
     return {"id": name, "repository": _git(checkout, "config", "--get", "remote.origin.url").removeprefix(GITHUB),
             "commit_sha": _git(checkout, "rev-parse", "HEAD"), "root_tree_sha": _git(checkout, "rev-parse", "HEAD^{tree}")}
 
@@ -252,13 +258,12 @@ def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]
     return {"id": name, "repository": f"{OWNER}/{name}", "commit_sha": commit, "root_tree_sha": header.removeprefix("tree ")}
 
 
-def _candidate_scope(root: Path, provider: Path) -> tuple[str, dict[str, str]]:
+def _candidate_scope(root: Path, ghi) -> tuple[str, dict[str, str]]:
     """Keep local checks commit-scoped. Actions metadata describes the attempt, never the candidate SHA."""
     scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
     if (os.environ.get("GITHUB_ACTIONS") != "true" and "GITHUB_RUN_ID" not in os.environ
             and "GITHUB_RUN_ATTEMPT" not in os.environ):
         return scope, {}
-    ghi = cli_args.load_vendored("topontology_gh_identity", provider / "vendor/gh_identity.py")
     identity = ghi.actions_environment_identity()
     run, attempt = identity["run_id"], identity["run_attempt"]
     if not run or not attempt:
@@ -279,10 +284,11 @@ def _record_checkout_scope(root: Path, parent: Path) -> dict:
     _git(provider, "checkout", "-q", "--detach", NAGOYA_PROVIDER["commit"])
     declared = [{"id": "NagoyAction", "repository": f"{OWNER}/NagoyAction",
                  "commit_sha": NAGOYA_PROVIDER["commit"], "root_tree_sha": NAGOYA_PROVIDER["tree"]}]
-    observed = [_checkout_identity(provider, "NagoyAction")]
+    observed = [_provider_identity(provider)]
     if observed != declared:
         raise RuntimeError("NagoyAction provider differs from its pin")
-    expected_scope, _ = _candidate_scope(root, provider)
+    ghi = cli_args.load_vendored("topontology_gh_identity", provider / "vendor/gh_identity.py")
+    expected_scope, _ = _candidate_scope(root, ghi)
     selection = []
     for name in DEPENDENCIES:
         tip = _remote_head(name)
@@ -292,13 +298,13 @@ def _record_checkout_scope(root: Path, parent: Path) -> dict:
         _git(checkout, "checkout", "-q", "--detach", merge)
         selection.append({"id": name, "tip": tip, "selected": merge, "skipped_first_parent": skipped})
         declared.append(_declared_identity(checkout, name, merge))
-        observed.append(_checkout_identity(checkout, name))
+        observed.append(_checkout_identity(checkout, name, ghi))
     sys.path.insert(0, str(provider))
     try:
         report_for = importlib.import_module("nagoyalib.role_tests").checkout_scope_report
     finally:
         sys.path.remove(str(provider))
-    observed_scope, attempt = _candidate_scope(root, provider)
+    observed_scope, attempt = _candidate_scope(root, ghi)
     report = report_for(declared, observed, expected_scope=expected_scope, observed_scope=observed_scope)
     return {"report": report, "selection": selection, **attempt}
 
