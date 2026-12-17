@@ -1,6 +1,7 @@
 """Snapshot series and vendor-lock graphs, including source-level mutants."""
 import importlib.util, json, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import _clear_roots, topontology
 from test_topontology import read_expected_json, ROOT, run_cli
@@ -36,11 +37,21 @@ class SeriesTests(unittest.TestCase):
             {"source": "D", "kind": "similarTo", "target": "E"},
         ]
         three = two[1:]
-        report = topontology.series_report(
-            [_snap("one", one), _snap("two", two), _snap("three", three)],
-            CLASSES,
-        )
+        with patch.object(topontology, "_collapse_edges", wraps=topontology._collapse_edges) as collapse, \
+             patch.object(topontology, "_class_metrics", wraps=topontology._class_metrics) as metrics:
+            report = topontology.series_report(
+                [_snap("one", one), _snap("two", two), _snap("three", three)],
+                CLASSES,
+            )
+        self.assertEqual(collapse.call_count, 3)
+        self.assertEqual(metrics.call_count, 3 * (len(set(CLASSES.values())) + 1))
         first, second = report["pairs"]
+        # Reused computation does not expose the same mutable metrics in adjacent pairs.
+        self.assertEqual(first["graph"]["right"], second["graph"]["left"])
+        self.assertIsNot(first["graph"]["right"]["degree"], second["graph"]["left"]["degree"])
+        self.assertEqual(first["classes"]["hierarchy"]["right"], second["classes"]["hierarchy"]["left"])
+        self.assertIsNot(first["classes"]["hierarchy"]["right"]["sample_cycles"],
+                         second["classes"]["hierarchy"]["left"]["sample_cycles"])
         # one is a single edge (E=1,V=2,C=1,E-V+C=0). two adds a chain step and a separate edge.
         self.assertEqual(first["graph"]["delta"]["edges"], 2)
         self.assertEqual(first["graph"]["delta"]["incident_nodes"], 3)
