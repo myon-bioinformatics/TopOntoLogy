@@ -76,25 +76,32 @@ class OntoRelocationTests(unittest.TestCase):
                                 "providers/history/" + name[len("OnTautoLogy/"):]
                                 if name.startswith("OnTautoLogy/") else name)
                          for name in clean}
-            report = xprobe.relocation_probe(stage, relocated, observe=observe)
-            self.assertEqual(report["status"], "pass", report)
-            self.assertTrue(report["candidate_attempted"])
-            self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
+            # Move the provider roots, rename the launcher, and rename an
+            # internal function under the same declared clean baseline. Each
+            # candidate still runs a fresh isolated subprocess and workspace.
             moved_paths = sum(name.startswith(("ONTO/", "OnTautoLogy/")) for name in clean)
-            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], moved_paths)
-
-            # First rename the launcher alone, then move the consumer (including
-            # its cwd and input tree) and both providers. The JSON provenance
-            # must remain byte-for-byte identical, not normalized after the run.
             entry_only = {**clean, "topontology.py": "renamed_entry.py"}
             combined = {
                 name: (target if name.startswith(("ONTO/", "OnTautoLogy/"))
                        else "consumer/" + entry_only[name])
                 for name, target in relocated.items()
             }
-            for placement in (entry_only, combined):
+            original_cli = (stage / "topontology.py").read_bytes()
+            options = {"python_renames": {"topontology.py": {"_load_graph_api": "_probe_graph_api"}}}
+            report, moved_entry, moved_combined, renamed_clean, renamed_relocated = (
+                xprobe.relocation_probe_batch(stage, [
+                    {"files": relocated}, {"files": entry_only}, {"files": combined},
+                    {"files": clean, **options}, {"files": relocated, **options},
+                ], observe=observe))
+            self.assertEqual([r["baseline_reused"] for r in
+                              (report, moved_entry, moved_combined, renamed_clean, renamed_relocated)],
+                             [False, True, True, True, True])
+            self.assertEqual(report["status"], "pass", report)
+            self.assertTrue(report["candidate_attempted"])
+            self.assertEqual(report["baseline_sha256"], report["relocated_sha256"])
+            self.assertEqual(report["mutation_plan"]["relative_paths_changed"], moved_paths)
+            for placement, moved in ((entry_only, moved_entry), (combined, moved_combined)):
                 with self.subTest(launcher=placement["topontology.py"]):
-                    moved = xprobe.relocation_probe(stage, placement, observe=observe)
                     self.assertEqual(moved["status"], "pass", moved)
                     self.assertTrue(moved["candidate_attempted"])
                     self.assertEqual(moved["baseline_snapshot_sha256"], report["baseline_snapshot_sha256"])
@@ -106,11 +113,8 @@ class OntoRelocationTests(unittest.TestCase):
 
             # Rename an internal function and its real call site together. Public
             # CLI arguments, the provider contracts and canonical JSON stay fixed.
-            original_cli = (stage / "topontology.py").read_bytes()
-            options = {"python_renames": {"topontology.py": {"_load_graph_api": "_probe_graph_api"}}}
-            for trial_layout, moved in ((clean, 0), (relocated, moved_paths)):
+            for renamed, moved in ((renamed_clean, 0), (renamed_relocated, moved_paths)):
                 with self.subTest(relative_paths_changed=moved):
-                    renamed = xprobe.relocation_probe(stage, trial_layout, observe=observe, **options)
                     self.assertEqual(renamed["status"], "pass", renamed)
                     self.assertTrue(renamed["candidate_attempted"])
                     self.assertEqual(renamed["baseline_sha256"], report["baseline_sha256"])
