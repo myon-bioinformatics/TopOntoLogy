@@ -34,7 +34,13 @@ PROVIDER_FILES = {
     "nagoyalib/__init__.py": "",
     "nagoyalib/parallel.py": "",
     "nagoyalib/role_tests.py": PROVIDER_STUB,
-    "vendor/gh_identity.py": '''import os
+    "vendor/gh_identity.py": '''import os, subprocess
+def checkout_tree_identity(root):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+    return {"repository": git("config", "--get", "remote.origin.url").removeprefix("https://github.com/"),
+            "commit_sha": git("rev-parse", "HEAD"), "root_tree_sha": git("rev-parse", "HEAD^{tree}"),
+            "schema": "gh-identity-checkout-tree/1"}
 def actions_environment_identity():
     return {"run_id": {"123": "123"}.get(os.getenv("GITHUB_RUN_ID")),
             "run_attempt": {"1": "1", "2": "2"}.get(os.getenv("GITHUB_RUN_ATTEMPT"))}
@@ -162,8 +168,8 @@ class FollowMainCheckoutScope(unittest.TestCase):
         printed = io.StringIO()
         observe = ci_checks._checkout_identity
 
-        def tampered(checkout, name):
-            row = observe(checkout, name)
+        def tampered(checkout, name, ghi):
+            row = observe(checkout, name, ghi)
             return dict(row, root_tree_sha="f" * 40) if name == "TaxOntOy" else row
 
         with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2",
@@ -224,7 +230,7 @@ class FollowMainCheckoutScope(unittest.TestCase):
         for name in ("TaxOntOy", "OnTautoLogy"):
             self.replace_dependency(name, after=1)
         with patch.object(ci_checks, "HISTORY", 2):
-            with self.assertRaisesRegex(ValueError, "no first-parent merge commit within 2 commits of ONTO HEAD "):
+            with patch.dict(sys.modules), self.assertRaisesRegex(ValueError, "no first-parent merge commit within 2 commits of ONTO HEAD "):
                 ci_checks._record_checkout_scope(self.candidate, self.parent)
             self.replace_dependency("ONTO", after=1)
             self.parent = self.tmp / "second"
