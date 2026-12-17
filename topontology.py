@@ -8,6 +8,7 @@ import json
 import statistics
 import sys
 from collections import Counter, defaultdict, deque
+from copy import deepcopy
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
@@ -468,6 +469,11 @@ def _class_metrics(edges, cycle_limit):
 
 def summarize(graph, classes, *, cycle_limit=DEFAULT_CYCLE_LIMIT, directions=None):
     kept, pairs = _collapse_edges(graph["edges"], directions or {})
+    report, _ = _summarize_kept(graph, classes, kept, pairs, cycle_limit)
+    return report
+
+
+def _summarize_kept(graph, classes, kept, pairs, cycle_limit):
     groups = {category: [] for category in sorted(set(classes.values()))}
     unclassified = 0
     for edge in kept:
@@ -483,7 +489,7 @@ def summarize(graph, classes, *, cycle_limit=DEFAULT_CYCLE_LIMIT, directions=Non
         "collapsed_edges": pairs,
         "pin_lag": _pin_lag_rows(graph["edges"]),
         "spof": _spof_report(kept),
-    }
+    }, groups
 
 
 def _delta_number(left, right):
@@ -914,22 +920,27 @@ def series_report(snapshots, classes, *, cycle_limit=DEFAULT_CYCLE_LIMIT, direct
         seen.add(label)
     pairs = []
     directions = directions or {}
+
+    def prepare(snapshot):
+        graph = snapshot["graph"]
+        kept, collapsed = _collapse_edges(graph["edges"], directions)
+        report, groups = _summarize_kept(graph, classes, kept, collapsed, cycle_limit)
+        return report, groups, _class_metrics(kept, cycle_limit)
+
+    left_report, left_groups, graph_left = prepare(snapshots[0])
     for left, right in zip(snapshots, snapshots[1:]):
-        left_kept, _left_pairs = _collapse_edges(left["graph"]["edges"], directions)
-        right_kept, _right_pairs = _collapse_edges(right["graph"]["edges"], directions)
-        left_report = summarize(left["graph"], classes, cycle_limit=cycle_limit, directions=directions)
-        right_report = summarize(right["graph"], classes, cycle_limit=cycle_limit, directions=directions)
+        right_report, right_groups, graph_right = prepare(right)
+        # The preceding pair already owns the original right-hand metrics.
+        # Keep pair results independently mutable without repeating graph work.
+        if pairs:
+            left_report = {**left_report, "classes": deepcopy(left_report["classes"])}
+            graph_left = deepcopy(graph_left)
         compared = compare_graphs(left_report, right_report)
         classes_out = {}
         for name in sorted(compared["classes"]):
             row = dict(compared["classes"][name])
-            row["edges_changed"] = attribute_edges(
-                _edges_in_class({"edges": left_kept}, classes, name),
-                _edges_in_class({"edges": right_kept}, classes, name),
-            )
+            row["edges_changed"] = attribute_edges(left_groups[name], right_groups[name])
             classes_out[name] = row
-        graph_left = _class_metrics(left_kept, cycle_limit)
-        graph_right = _class_metrics(right_kept, cycle_limit)
         pairs.append({
             "left": left["label"],
             "right": right["label"],
@@ -942,6 +953,7 @@ def series_report(snapshots, classes, *, cycle_limit=DEFAULT_CYCLE_LIMIT, direct
             "classes": classes_out,
             "unclassified_edges": compared["unclassified_edges"],
         })
+        left_report, left_groups, graph_left = right_report, right_groups, graph_right
     churn = node_churn(snapshots, classes)
     return {"pairs": pairs, "nodes": churn["nodes"], "repeated_churn": churn["repeated_churn"]}
 
