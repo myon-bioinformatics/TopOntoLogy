@@ -1,4 +1,4 @@
-"""Declarative CI entry points for TopOntoLogy inference, regeneration, coverage, and follow-main checks."""
+"""Declarative CI entry points for TopOntoLogy inference, expected-output checks, coverage, and follow-main checks."""
 
 from __future__ import annotations
 
@@ -382,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("inference", help="Verify sibling checkout inference without env vars.")
-    sub.add_parser("regenerate", help="Regenerate tests/expected outputs and fail on drift.")
+    sub.add_parser("regenerate", help="Re-run CLI cases and fail when tests/expected outputs drift.")
     sub.add_parser("taxontoy-table", help="Verify TaxOntOy table classification and unknown-profile rejection.")
     coverage = sub.add_parser("coverage", help="Collect JUnit and branch/statement coverage in one pytest run.")
     coverage.add_argument("--junitxml", required=True, type=Path)

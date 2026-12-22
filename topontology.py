@@ -120,7 +120,6 @@ VENDOR_LOCK_SCHEMA = "vendor-lock/1"
 _VENDOR_RELATION = "vendorsFrom"
 _RELATION_SCHEMA_PREFIX = "taxontoy-relations/"
 _RELATION_SCHEMA_V3 = "taxontoy-relations/3"
-PROFILE_NAMES = ("audit", "concepts", "cases")
 DEFAULT_CYCLE_LIMIT = 5
 DEFAULT_FORMAT = "json"
 _KNOWN_RELATION_SCHEMAS = {
@@ -1798,11 +1797,21 @@ def _add_root_options(parser):
     )
 
 
+_PROFILE_HELP = (
+    "profile name (TaxOntOy: audit, concepts, cases, or repos; "
+    "other tables may use other names)"
+)
+_GRAPH_HELP = (
+    "graph JSON, or a vendor-lock/1 file, aoi-siblings Python file, "
+    "or py-imports/1 manifest when --graph-format selects that reader"
+)
+
+
 def _add_classification_option(parser):
-    names = ", ".join(PROFILE_NAMES)
     parser.add_argument(
         "--classification", type=Path,
-        help=f"classification table (default: TaxOntOy otl-relations.json; profiles include {names})",
+        help="classification table (default: TaxOntOy otl-relations.json; "
+             "profiles include audit, concepts, cases, repos)",
     )
 
 
@@ -2676,12 +2685,16 @@ def excluded_impact(graph, classes, table, profile, *, cycle_limit=DEFAULT_CYCLE
 
 def series_main(argv):
     parser = argparse.ArgumentParser(prog=f"{TOOL_NAME} series", description="Compare an ordered list of graph snapshots.")
-    parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
+    parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
     _add_root_options(parser)
     parser.add_argument("--snapshot", action="append", default=[], metavar="LABEL=PATH",
                         help="one snapshot; repeat in time order")
-    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",help="how each --snapshot is read (default: %(default)s)")
+    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
+                        help="nodes-edges reads a graph JSON; vendor-lock reads a vendor-lock/1 file; "
+                             "aoi-siblings reads SIBLINGS from a Python file; "
+                             "py-imports reads a py-imports/1 manifest of local source directories "
+                             "(default: %(default)s)")
     parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
     parser.add_argument("--json", action="store_true", help="shorthand for --format json")
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",help="cycles listed per class, 0 or more (default: %(default)s)")
@@ -2986,11 +2999,15 @@ def excluded_main(argv):
         prog=f"{TOOL_NAME} excluded",
         description="Compare each class with and without the table's excluded relations.",
     )
-    parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
+    parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
+    parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
     _add_root_options(parser)
-    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",help="how GRAPH is read (default: %(default)s)")
+    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
+                        help="nodes-edges reads a graph JSON; vendor-lock reads a vendor-lock/1 file; "
+                             "aoi-siblings reads SIBLINGS from a Python file; "
+                             "py-imports reads a py-imports/1 manifest of local source directories "
+                             "(default: %(default)s)")
     parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
     parser.add_argument("--json", action="store_true", help="shorthand for --format json")
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",help="cycles listed per class, 0 or more (default: %(default)s)")
@@ -3036,11 +3053,15 @@ def properties_main(argv):
         prog=f"{TOOL_NAME} properties",
         description="Report declared property violations, and regressions against a baseline.",
     )
-    parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
+    parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
+    parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
     _add_root_options(parser)
-    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",help="how GRAPH is read (default: %(default)s)")
+    parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
+                        help="nodes-edges reads a graph JSON; vendor-lock reads a vendor-lock/1 file; "
+                             "aoi-siblings reads SIBLINGS from a Python file; "
+                             "py-imports reads a py-imports/1 manifest of local source directories "
+                             "(default: %(default)s)")
     parser.add_argument("--format", choices=("text", "json", "canonical", "mermaid"), default=None,help="text summary, sorted JSON (json and canonical are the same; default: json), or mermaid for the witness picked by --class/--relation/--property")
     parser.add_argument("--json", action="store_true", help="shorthand for --format json")
     parser.add_argument("--baseline", type=Path, metavar="GRAPH", help="earlier graph under the same classification")
@@ -3132,9 +3153,14 @@ def main(argv=None):
         except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
             print(error, file=sys.stderr)
             return 1
-    parser = argparse.ArgumentParser(prog=TOOL_NAME, description=__doc__)
-    parser.add_argument("graph", nargs="?", type=Path,help="graph JSON")
-    parser.add_argument("profile", nargs="?",help="profile: audit, concepts or cases")
+    parser = argparse.ArgumentParser(
+        prog=TOOL_NAME,
+        description=__doc__,
+        epilog="commands: series, properties, excluded, impact, deps. "
+               "Run 'topontology COMMAND --help' for each.",
+    )
+    parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
+    parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
     _add_root_options(parser)
     parser.add_argument("--format", choices=("text", "json", "canonical", "mermaid"),
@@ -3143,7 +3169,9 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="shorthand for --format json")
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",
                         help=f"maximum representative cycles to keep per class (default: {DEFAULT_CYCLE_LIMIT})")
-    parser.add_argument("--class", dest="class_name", help="class to draw, or the left side of --compare-class")
+    parser.add_argument("--class", dest="class_name",
+                        help="keep one class in the report, draw it with --format mermaid, "
+                             "or use it as the left side of --compare-class")
     parser.add_argument("--compare", type=Path, metavar="GRAPH",
                         help="compare this graph with another graph under the same classification and profile")
     parser.add_argument("--compare-class", metavar="CLASS",

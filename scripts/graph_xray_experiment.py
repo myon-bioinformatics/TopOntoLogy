@@ -358,8 +358,10 @@ def summarize(rows, observed_proportion=None, paired_sample_summary=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--steps", type=int, nargs="+", default=[6, 12, 64])
-    parser.add_argument("--repeats", type=int, default=7)
+    parser.add_argument("--steps", type=int, nargs="+", default=[6, 12, 64],
+                        help="wave step counts, each 1..64 (default: 6 12 64)")
+    parser.add_argument("--repeats", type=int, default=7,
+                        help="timing repeats, at least 1 (default: %(default)s)")
     parser.add_argument("--reachability-cache", action="store_true",
                         help="also compare direct, bounded memory LRU and persistent CCZ, including larger chains")
     parser.add_argument("--sibling-metrics", action="store_true",
