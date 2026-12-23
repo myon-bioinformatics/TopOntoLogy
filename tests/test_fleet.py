@@ -55,7 +55,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         job = fleet.workflow_job(ROOT, "test")
         self.assertEqual(job.count("scripts/ci_checks.py coverage --junitxml=reports/junit.xml"), 1)
         self.assertIn("name: Run tests with native JUnit and coverage", job)
-        self.assertIn("--with pytest==9.1.1 --with coverage==7.13.1", job)
+        self.assertIn("--with pytest==9.1.1 --with pytest-xdist==3.9.0 --with coverage==7.13.1", job)
         self.assertNotIn("-m pytest", job)
         self.assertEqual(job.count("scripts/ci_checks.py coverage"), 1)
         self.assertNotIn("-m unittest discover", job)
@@ -114,7 +114,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         deps, facts = "build/sentinel-deps", "reports/sentinel/sentinel-facts.json"
         action = "uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
         suite = ("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1"
-                 " --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml")
+                 " --with pytest-xdist==3.9.0 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml")
         observed = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
         steps = job.split("\n      - ")
         run = next(i for i, step in enumerate(steps) if "          " + suite in step.splitlines())
@@ -177,6 +177,8 @@ class ParityDependencyTests(unittest.TestCase):
 
 class CoverageExecutionTests(unittest.TestCase):
     def test_same_execution_emits_junit_and_measures_only_fresh_data(self):
+        import contextlib
+        import io
         import json
         import tempfile
         from unittest.mock import patch
@@ -209,13 +211,18 @@ class CoverageExecutionTests(unittest.TestCase):
                     self.assertIn("omit = */topolib/onto_path.py\n", config)
                     self.assertEqual(argv[6:],
                                      ("-m", "pytest", "-q", "--noconftest",
-                                      "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py"))
-                    output.write_text("<testsuite/>", encoding="utf-8")
+                                      "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py", "-n", "auto"))
+                    output.write_text('<testsuite><testcase><properties><property name="GRAPH_XRAY_EVIDENCE" value="{}"/>'
+                                      '<property name="other" value="x"/></properties></testcase></testsuite>', encoding="utf-8")
                 elif argv[3] == "json":
                     Path(argv[-1]).write_text(json.dumps(document), encoding="utf-8")
 
             with patch.object(cli_args, "run_command", side_effect=run):
-                self.assertEqual(ci_checks.cmd_coverage(root, Path("reports/junit.xml")), 0)
+                with contextlib.redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(ci_checks.cmd_coverage(root, Path("reports/junit.xml")), 0)
+                # 🧾 Evidence recorded as JUnit properties by xdist workers reaches the log; other properties do not.
+                self.assertIn("GRAPH_XRAY_EVIDENCE {}\n", log.getvalue())
+                self.assertNotIn("other", log.getvalue())
                 self.assertEqual([argv[3] for argv, _ in calls], ["run", "combine", "json"])
                 self.assertTrue(output.is_file())
                 self.assertEqual(old_data.read_text(encoding="utf-8"), "do not combine")

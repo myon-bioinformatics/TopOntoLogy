@@ -126,7 +126,7 @@ jobs:
           --report-json reports/sentinel/sentinel.json --facts-json reports/sentinel/sentinel-facts.json
           --require "finishes=timed_out == false" --require "not_hung=hung == false"
           --expect "keeps_talking=longest_silence_seconds < 120" --
-          uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml
+          uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 --with pytest-xdist==3.9.0 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml
       # 🎭 NagoyAction gates that observation on its declared propositions; PythDRagoras judges each condition.
       # Not junit-*: the collector's expected reports stay as they are.
       - name: Gate and preserve the suite observation

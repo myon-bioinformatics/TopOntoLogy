@@ -419,41 +419,38 @@ class IncrementalReachabilityTests(unittest.TestCase):
                 cache.compare(ref, [], ["S"], incremental=True)
 
 
-def test_incremental_reachability_evidence(capsys):
+def test_incremental_reachability_evidence(record_property):
     for case in incremental_cases():
         report = measure_incremental(case, graph_class(), repeats=3)
         assert report["recomputed_sources"] + report["reused_sources"] == report["sources"]
-        with capsys.disabled():
-            print("REACHABILITY_INCREMENTAL_EVIDENCE " + json.dumps(report, sort_keys=True), flush=True)
+        record_property("REACHABILITY_INCREMENTAL_EVIDENCE", json.dumps(report, sort_keys=True))
 
 
-def test_reachability_strategy_evidence(capsys):
+def test_reachability_strategy_evidence(record_property):
     graph_type = graph_class()
     rows = [measure_reachability_cache(case, graph_type, repeats=3) for case in cases()]
     assert len(rows) == 15
-    with capsys.disabled():
-        print("REACHABILITY_STRATEGY_EVIDENCE " + json.dumps({
-            "cases": len(rows), "repeats": 3,
-            "timing": "instrumented existing CI; sum of per-case medians",
-            "uncached_ns": sum(r["uncached"]["median_ns"] for r in rows),
-            "methods": {name: {
-                "first_ns": sum(r["methods"][name]["first_ns"] for r in rows),
-                "repeat_ns": sum(r["methods"][name]["repeat"]["median_ns"] for r in rows),
-                "compact_repeat_ns": sum(r["methods"][name]["compact_repeat"]["median_ns"] for r in rows),
-                "full_bytes": sum(r["methods"][name]["full_bytes"] for r in rows),
-                "compact_bytes": sum(r["methods"][name]["compact_bytes"] for r in rows),
-            } for name in ("direct", "memory", "persistent")},
-            "ccz_files": sum(r["ccz_files"] for r in rows),
-            "ccz_bytes": sum(r["ccz_bytes"] for r in rows),
-        }, sort_keys=True), flush=True)
+    record_property("REACHABILITY_STRATEGY_EVIDENCE", json.dumps({
+        "cases": len(rows), "repeats": 3,
+        "timing": "instrumented existing CI; sum of per-case medians",
+        "uncached_ns": sum(r["uncached"]["median_ns"] for r in rows),
+        "methods": {name: {
+            "first_ns": sum(r["methods"][name]["first_ns"] for r in rows),
+            "repeat_ns": sum(r["methods"][name]["repeat"]["median_ns"] for r in rows),
+            "compact_repeat_ns": sum(r["methods"][name]["compact_repeat"]["median_ns"] for r in rows),
+            "full_bytes": sum(r["methods"][name]["full_bytes"] for r in rows),
+            "compact_bytes": sum(r["methods"][name]["compact_bytes"] for r in rows),
+        } for name in ("direct", "memory", "persistent")},
+        "ccz_files": sum(r["ccz_files"] for r in rows),
+        "ccz_bytes": sum(r["ccz_bytes"] for r in rows),
+    }, sort_keys=True))
     for case in cache_scale_cases():
         result = measure_reachability_cache(case, graph_type, repeats=3)
-        with capsys.disabled():
-            print("REACHABILITY_SCALE_EVIDENCE " + json.dumps(result, sort_keys=True), flush=True)
+        record_property("REACHABILITY_SCALE_EVIDENCE", json.dumps(result, sort_keys=True))
 
 
-def test_measured_corpus_evidence(capsys):
-    """Publish a small comparison from the existing pytest/coverage job.
+def test_measured_corpus_evidence(record_property):
+    """Publish a small comparison from the existing pytest/coverage job (JUnit property; ci_checks prints it).
 
     No timing threshold; these are runner/coverage-specific observations.
     The standalone experiment is the route for non-instrumented measurements.
@@ -478,14 +475,13 @@ def test_measured_corpus_evidence(capsys):
         assert summary["total_wave"]["graph_confusion"]["tp"] == 0
         assert summary["total_wave"]["graph_confusion"]["fp"] == 0
         assert all(sum(item["graph_confusion"].values()) == len(rows) for item in summary.values())
-        with capsys.disabled():
-            print("GRAPH_XRAY_EVIDENCE " + json.dumps({
-                "steps": steps, "cases": len(rows), "repeats": 3,
-                "timing": "instrumented existing CI; sum of per-case medians",
-                "input_raw_bytes": sum(row["input_storage"]["raw_bytes"] for row in rows),
-                "input_ccz_bytes": sum(row["input_storage"]["ccz_bytes"] for row in rows),
-                "methods": summary,
-            }, sort_keys=True), flush=True)
+        record_property("GRAPH_XRAY_EVIDENCE", json.dumps({
+            "steps": steps, "cases": len(rows), "repeats": 3,
+            "timing": "instrumented existing CI; sum of per-case medians",
+            "input_raw_bytes": sum(row["input_storage"]["raw_bytes"] for row in rows),
+            "input_ccz_bytes": sum(row["input_storage"]["ccz_bytes"] for row in rows),
+            "methods": summary,
+        }, sort_keys=True))
 
 
 if __name__ == "__main__":
