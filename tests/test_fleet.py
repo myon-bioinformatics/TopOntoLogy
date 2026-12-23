@@ -106,6 +106,65 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertNotIn("github.sha", candidate)
         self.assertNotIn(": write", candidate)
 
+    def _assert_sentinel_gate(self, job):
+        # 🐺 Err-o-RoadRunner watches the one measured suite run; 🎭 NagoyAction gates the declared propositions on its observation.
+        deps, facts = "build/sentinel-deps", "reports/sentinel/sentinel-facts.json"
+        suite = ("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1"
+                 " --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml")
+        observed = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
+        steps = job.split("\n      - ")
+        run = next(i for i, step in enumerate(steps) if "          " + suite in step.splitlines())
+        folded = lambda step: " ".join(line.strip() for line in step.split("        run: >-\n", 1)[1].splitlines() if line.startswith("          "))
+        self.assertEqual(folded(steps[run]), (  # default --exit-mode child: the step's exit code is the suite's
+            f"uv run --no-project python -S {deps}/erroroadrunner/erroroadrunner.py run --timeout 480 --summary"
+            f" --junit reports/junit.xml --report-json reports/sentinel/sentinel.json --facts-json {facts}"
+            ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
+            f' --expect "keeps_talking=longest_silence_seconds < 120" -- {suite}'))
+        gate, keep = steps[run + 1], steps[run + 2]
+        self.assertIn(observed, gate.splitlines())
+        self.assertNotIn("continue-on-error", gate)
+        self.assertEqual(folded(gate), (
+            f"uv run --no-project python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
+            ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}"'
+            f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
+            f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report reports/sentinel/role-report.json"))
+        # Not junit-*: the collector's expected reports stay exact.
+        for expected in ("uses: actions/upload-artifact@", observed.strip(), "          name: sentinel-py${{ matrix.python }}",
+                         "          path: reports/sentinel/", "          if-no-files-found: error", "          retention-days: 14"):
+            self.assertIn(expected, keep)
+        providers = {}
+        for step in steps[:run]:
+            if f"          path: {deps}/" in step:
+                providers[step.split("          repository: ", 1)[1].splitlines()[0]] = step
+        self.assertEqual(sorted(providers), [f"myon-bioinformatics/{name}" for name in (
+            "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")])
+        for step in providers.values():  # 🔁 own sources follow main; only the files the two commands load
+            for expected in ("          ref: main", "          sparse-checkout: |", "          sparse-checkout-cone-mode: false",
+                             "          persist-credentials: false"):
+                self.assertIn(expected, step.splitlines())
+
+    def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job(self):
+        job = fleet.workflow_job(ROOT, "test")
+        self._assert_sentinel_gate(job)
+        # build/ is left out of the vendor-import scan (fleet_check) and of git: the fetched providers are not this repo's sources.
+        self.assertIn("build/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
+        self.assertIn("timeout-minutes: 30", job)
+        gate_if = ("      - name: Gate the suite observation on its declared propositions\n"
+                   "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}")
+        for old, new in (
+                (' --require "not_hung=hung == false"', ""),
+                ("run --timeout 480 --summary", "run --timeout 480 --summary --exit-mode signal"),
+                (gate_if, gate_if + "\n        continue-on-error: true"),
+                ("--observation run=reports/sentinel/sentinel-facts.json", "--observation run=reports/other.json"),
+                ("name: sentinel-py${{ matrix.python }}", "name: junit-sentinel-py${{ matrix.python }}"),
+                ("coverage --junitxml=reports/junit.xml\n", "coverage --junitxml=reports/junit.xml || true\n"),
+                ("repository: myon-bioinformatics/PythDRagoras\n          ref: main", "repository: myon-bioinformatics/PythDRagoras\n          ref: v1")):
+            with self.subTest(broken=new or old):
+                mutated = job.replace(old, new)
+                self.assertNotEqual(job, mutated)
+                with self.assertRaises((AssertionError, StopIteration)):
+                    self._assert_sentinel_gate(mutated)
+
 
 class ParityDependencyTests(unittest.TestCase):
     def test_parity_uses_pinned_onto_and_declarative_ci_scripts(self):
