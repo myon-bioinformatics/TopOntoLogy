@@ -79,6 +79,8 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         lint = fleet.workflow_job(ROOT, "actionlint")
         self.assertIn("reusable-actionlint.yml@main", lint)
         self.assertIn("enforce-rfp: true", lint)
+        # pushes land the tree the PR already linted; the daily schedule keeps a main-side lint
+        self.assertIn("if: github.event_name == 'pull_request' || github.event.schedule == '51 20 * * *'", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
         for expected in ("needs: [follow-main, test, actionlint, python-result-parity]",
                          "if: ${{ !cancelled() && ((needs.test.result != 'skipped') && github.event.schedule != '51 0-19,21-23 * * *' || contains(needs.*.result, 'failure')) }}",
@@ -107,8 +109,10 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertNotIn(": write", candidate)
 
     def _assert_sentinel_gate(self, job):
-        # 🐺 Err-o-RoadRunner watches the one measured suite run; 🎭 NagoyAction gates the declared propositions on its observation.
+        # 🐺 Err-o-RoadRunner watches the one measured suite run; 🎭 the parent's shared sentinel action fetches the
+        # providers (own sources follow main) and gates the declared propositions on its observation.
         deps, facts = "build/sentinel-deps", "reports/sentinel/sentinel-facts.json"
+        action = "uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
         suite = ("uv run --no-project --python \"${{ matrix.python == '3.x' && '3' || matrix.python }}\" --with pytest==9.1.1"
                  " --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml")
         observed = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
@@ -120,28 +124,18 @@ class SharedJUnitHandoffTests(unittest.TestCase):
             f" --junit reports/junit.xml --report-json reports/sentinel/sentinel.json --facts-json {facts}"
             ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
             f' --expect "keeps_talking=longest_silence_seconds < 120" -- {suite}'))
-        gate, keep = steps[run + 1], steps[run + 2]
+        fetch = [step for step in steps[:run] if action in (line.strip() for line in step.splitlines())]
+        self.assertEqual(len(fetch), 1)
+        self.assertIn("          stage: fetch", fetch[0].splitlines())
+        self.assertNotIn("path:", fetch[0])  # the action's default build/sentinel-deps
+        gate = steps[run + 1]
         self.assertIn(observed, gate.splitlines())
         self.assertNotIn("continue-on-error", gate)
-        self.assertEqual(folded(gate), (
-            f"uv run --no-project python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
-            ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}"'
-            f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
-            f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report reports/sentinel/role-report.json"))
         # Not junit-*: the collector's expected reports stay exact.
-        for expected in ("uses: actions/upload-artifact@", observed.strip(), "          name: sentinel-py${{ matrix.python }}",
-                         "          path: reports/sentinel/", "          if-no-files-found: error", "          retention-days: 14"):
-            self.assertIn(expected, keep)
-        providers = {}
-        for step in steps[:run]:
-            if f"          path: {deps}/" in step:
-                providers[step.split("          repository: ", 1)[1].splitlines()[0]] = step
-        self.assertEqual(sorted(providers), [f"myon-bioinformatics/{name}" for name in (
-            "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")])
-        for step in providers.values():  # 🔁 own sources follow main; only the files the two commands load
-            for expected in ("          ref: main", "          sparse-checkout: |", "          sparse-checkout-cone-mode: false",
-                             "          persist-credentials: false"):
-                self.assertIn(expected, step.splitlines())
+        for expected in (action, "stage: gate", "observation: reports/sentinel",
+                         "scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}",
+                         "artifact: sentinel-py${{ matrix.python }}"):
+            self.assertIn(expected, (line.strip() for line in gate.splitlines()))
 
     def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job(self):
         job = fleet.workflow_job(ROOT, "test")
@@ -149,16 +143,16 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         # build/ is left out of the vendor-import scan (fleet_check) and of git: the fetched providers are not this repo's sources.
         self.assertIn("build/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
         self.assertIn("timeout-minutes: 30", job)
-        gate_if = ("      - name: Gate the suite observation on its declared propositions\n"
+        gate_if = ("      - name: Gate and preserve the suite observation\n"
                    "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}")
         for old, new in (
                 (' --require "not_hung=hung == false"', ""),
                 ("run --timeout 480 --summary", "run --timeout 480 --summary --exit-mode signal"),
                 (gate_if, gate_if + "\n        continue-on-error: true"),
-                ("--observation run=reports/sentinel/sentinel-facts.json", "--observation run=reports/other.json"),
-                ("name: sentinel-py${{ matrix.python }}", "name: junit-sentinel-py${{ matrix.python }}"),
+                ("observation: reports/sentinel", "observation: reports/other"),
+                ("artifact: sentinel-py${{ matrix.python }}", "artifact: junit-sentinel-py${{ matrix.python }}"),
                 ("coverage --junitxml=reports/junit.xml\n", "coverage --junitxml=reports/junit.xml || true\n"),
-                ("repository: myon-bioinformatics/PythDRagoras\n          ref: main", "repository: myon-bioinformatics/PythDRagoras\n          ref: v1")):
+                ("stage: fetch", "stage: fetch\n          path: .deps")):
             with self.subTest(broken=new or old):
                 mutated = job.replace(old, new)
                 self.assertNotEqual(job, mutated)

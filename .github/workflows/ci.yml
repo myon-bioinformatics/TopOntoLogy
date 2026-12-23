@@ -112,62 +112,10 @@ jobs:
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
       # 🐺 Err-o-RoadRunner's sentinel watches the suite, 🎭 NagoyAction gates its observation and PythDRagoras judges
       # each condition (ONTO: graph, SakAnalytics: proportions). Own sources follow main; ONTO above stays the pinned test input.
-      - name: Fetch the sentinel (Err-o-RoadRunner)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the sentinel and its gate providers
+        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main
         with:
-          repository: myon-bioinformatics/Err-o-RoadRunner
-          ref: main
-          path: build/sentinel-deps/erroroadrunner
-          persist-credentials: false
-          sparse-checkout: |
-            /erroroadrunner.py
-            /errlib/
-            /pyproject.toml
-          sparse-checkout-cone-mode: false
-      - name: Fetch the gate (NagoyAction role-report)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/NagoyAction
-          ref: main
-          path: build/sentinel-deps/nagoyaction
-          persist-credentials: false
-          sparse-checkout: |
-            /nagoyaction.py
-            /nagoyalib/__init__.py
-            /nagoyalib/role_tests.py
-            /nagoyalib/parallel.py
-            /vendor/cli_args.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the graph provider (ONTO)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/ONTO
-          ref: main
-          path: build/sentinel-deps/onto
-          persist-credentials: false
-          sparse-checkout: |
-            /onto.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the condition judge (PythDRagoras)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/PythDRagoras
-          ref: main
-          path: build/sentinel-deps/pythdragoras
-          persist-credentials: false
-          sparse-checkout: |
-            /pythlib/conditions.py
-          sparse-checkout-cone-mode: false
-      - name: Fetch the proportion provider (SakAnalytics)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/SakAnalytics
-          ref: main
-          path: build/sentinel-deps/sakanalytics
-          persist-credentials: false
-          sparse-checkout: |
-            /sakalib/metrics.py
-          sparse-checkout-cone-mode: false
+          stage: fetch
       # One measured pytest execution emits native JUnit and enforces full coverage.
       # The subsequent -S inference CLI checks runtime isolation without replaying the suite.
       - name: Run tests with native JUnit and coverage
@@ -179,26 +127,16 @@ jobs:
           --require "finishes=timed_out == false" --require "not_hung=hung == false"
           --expect "keeps_talking=longest_silence_seconds < 120" --
           uv run --no-project --python "${{ matrix.python == '3.x' && '3' || matrix.python }}" --with pytest==9.1.1 --with coverage==7.13.1 python scripts/ci_checks.py coverage --junitxml=reports/junit.xml
-      # 🎭 NagoyAction gates that observation on the propositions declared above; PythDRagoras judges each condition.
-      - name: Gate the suite observation on its declared propositions
-        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}
-        run: >-
-          uv run --no-project python -S build/sentinel-deps/nagoyaction/nagoyaction.py role-report reports/sentinel/sentinel-facts.json
-          --observation run=reports/sentinel/sentinel-facts.json
-          --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}"
-          --onto-source build/sentinel-deps/onto/onto.py
-          --pyth-source build/sentinel-deps/pythdragoras/pythlib/conditions.py
-          --saka-source build/sentinel-deps/sakanalytics/sakalib/metrics.py
-          --report reports/sentinel/role-report.json
+      # 🎭 NagoyAction gates that observation on its declared propositions; PythDRagoras judges each condition.
       # Not junit-*: the collector's expected reports stay as they are.
-      - name: Preserve sentinel observation
+      - name: Gate and preserve the suite observation
         if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main
         with:
-          name: sentinel-py${{ matrix.python }}
-          path: reports/sentinel/
-          if-no-files-found: error
-          retention-days: 14
+          stage: gate
+          observation: reports/sentinel
+          scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}
+          artifact: sentinel-py${{ matrix.python }}
       - name: Inference finds the checkouts with no env vars
         run: uv run --no-project python -S scripts/ci_checks.py inference
       - name: Regenerated output matches the committed files
@@ -215,8 +153,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The PR already linted the tree a squash merge lands on main; pushes skip it, the daily schedule keeps it.
   actionlint:
-    if: github.event.schedule != '51 0-19,21-23 * * *'
+    if: github.event_name == 'pull_request' || github.event.schedule == '51 20 * * *'
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
