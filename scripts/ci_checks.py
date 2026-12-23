@@ -166,9 +166,14 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
         # Combine only this execution's data (never a leftover .coverage.*).
         env["COVERAGE_FILE"] = str(tmp_dir / ".coverage")
+        # 🧵 pytest-xdist spreads the suite over the runner's cores; coverage's .pth hook measures each worker.
         command = cli_args.Command([sys.executable, "-m", "coverage", "run", "--rcfile", str(coveragerc),
-                                    *tests.argv[1:]])
+                                    *tests.argv[1:], "-n", "auto"])
         cli_args.run_command(command, cwd=root, env=env, capture=False, check=True)
+        # 🧾 Worker stdout never reaches the log, so the evidence tests record JUnit properties and they are printed here.
+        for prop in ET.parse(root / junitxml).iter("property"):
+            if prop.get("name", "").endswith("_EVIDENCE"):
+                print(prop.get("name"), prop.get("value"), flush=True)
         cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "combine", "--rcfile", str(coveragerc)]), cwd=root, env=env, capture=False, check=True)
         cov_json = tmp_dir / "coverage.json"
         cli_args.run_command(cli_args.Command([sys.executable, "-m", "coverage", "json", "--rcfile", str(coveragerc), "-o", str(cov_json)]), cwd=root, env=env, capture=False, check=True)

@@ -334,7 +334,7 @@ SSIS の `compare_waveforms()` と SakAnalytics の割合・対応標本集計�
 固定の合成コーパスの結果であり、実運用の速度や検出率を保証しない。
 
 既存の pytest/coverage ジョブでは、3反復の計測値と件数・容量を
-`GRAPH_XRAY_EVIDENCE` としてログに出す。速度の合否判定には使わない。
+`GRAPH_XRAY_EVIDENCE` としてログに出す（JUnit の property にも残る）。速度の合否判定には使わない。
 coverage 計測中の時間と、明示実行した計測時間は区別する。
 
 ### 厳密到達集合の3方式
