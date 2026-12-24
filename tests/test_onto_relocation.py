@@ -27,6 +27,8 @@ class OntoRelocationTests(unittest.TestCase):
                 dest = stage / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, dest)
+            # 📜 The table reader (Ironmate's json_structure and its TOON codec) and cli_args ship under vendor/.
+            shutil.copytree(ROOT / "vendor", stage / "vendor", ignore=shutil.ignore_patterns("__pycache__"))
             for name in ("__init__.py", "knowledgegraph.py", "ontology.py", "graph_algorithms.py"):
                 dest = stage / "ONTO/ontolib" / name
                 dest.parent.mkdir(parents=True, exist_ok=True)

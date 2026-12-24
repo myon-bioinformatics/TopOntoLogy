@@ -129,7 +129,8 @@ class CliResolutionTests(unittest.TestCase):
             shutil.copy(REAL_TAX / TABLE, table)
             otl = root / "OnTautoLogy"
             copy_otl_graph_sources(otl)
-            shutil.copytree(ROOT / "topolib", project / "topolib", ignore=shutil.ignore_patterns("__pycache__"))
+            for name in ("topolib", "vendor"):
+                shutil.copytree(ROOT / name, project / name, ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(ROOT / "topontology.py", project / "topontology.py")
             graph = ROOT / "tests/fixtures/graph.json"
             code, out, err = _run_script(
