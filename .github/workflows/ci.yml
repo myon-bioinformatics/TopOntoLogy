@@ -164,9 +164,10 @@ jobs:
 
   failure-identity:
     needs: [follow-main, test, actionlint, python-result-parity]
-    # A failed scheduled sync skips test; the failure still dispatches (no tested commit), and the
-    # candidate collector below keeps its own follow-main evidence.
-    if: ${{ !cancelled() && ((needs.test.result != 'skipped') && github.event.schedule != '51 0-19,21-23 * * *' || contains(needs.*.result, 'failure')) }}
+    # A skipped main test has no JUnit. Keep the canonical failure-safe gate;
+    # the shared collector handles skipped report lanes as log-only, while
+    # the dedicated candidate collector below retains the follow-main JUnit.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -174,7 +175,8 @@ jobs:
     with:
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ needs.test.outputs.commit-sha }}
-      expected-reports: '["junit-py3.x/junit.xml"]'
+      log-only: ${{ needs.test.result == 'skipped' }}
+      expected-reports: ${{ needs.test.result == 'skipped' && '[]' || '["junit-py3.x/junit.xml"]' }}
       artifact-pattern: "junit-py*"
       output-artifact: failure-identity
 

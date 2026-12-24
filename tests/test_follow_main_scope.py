@@ -220,6 +220,24 @@ class FollowMainCheckoutScope(unittest.TestCase):
         self.assertEqual((row["tip"], row["selected"], row["skipped_first_parent"]),
                          (self.merges["TaxOntOy"],) * 2 + (0,))
 
+    def test_reviewed_squash_release_is_selected_but_later_bot_tip_is_not(self):
+        name = "TaxOntOy"
+        remote = self.remotes / name
+        release = git(remote, "rev-parse", "HEAD~1")
+        tip = git(remote, "rev-parse", "HEAD")
+        self.assertNotEqual(release, self.merges[name])
+        with patch.object(ci_checks, "REVIEWED_SQUASH_RELEASES", {name: release}):
+            evidence = ci_checks._record_checkout_scope(self.candidate, self.parent)
+        row, = (row for row in evidence["selection"] if row["id"] == name)
+        self.assertEqual((row["tip"], row["selected"], row["skipped_first_parent"]),
+                         (tip, release, 1))
+        self.assertEqual(git(self.parent / name, "rev-parse", "HEAD"), release)
+        self.assertEqual(evidence["report"]["gate"], "passed")
+        # The exception is not a first-parent heuristic or a permission to pin another repo.
+        with patch.object(ci_checks, "REVIEWED_SQUASH_RELEASES", {"ONTO": release}):
+            self.assertEqual(ci_checks._first_parent_merge(remote, name, tip),
+                             (self.merges[name], 2))
+
     def test_history_without_a_merge_is_refused_not_pinned_at_the_tip(self):
         self.replace_dependency("TaxOntOy", after=3, merged=False)
         with self.assertRaisesRegex(ValueError, "no first-parent merge commit within 100 commits of TaxOntOy HEAD "):
