@@ -39,9 +39,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TaxOntOy
-          ref: 3c582ac7511275bd2a978761d3f7d246386fb8a1 # marker required by test_paths
+          ref: bc3f6c1b847c4f5131493c89104220a01dd19d80 # marker required by test_paths (TaxOntOy#92: otl-relations.toon)
           path: TaxOntOy
-          sparse-checkout: otl-relations.json
+          sparse-checkout: otl-relations.toon
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Compare Python 3.15 and 3.12 results

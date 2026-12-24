@@ -15,22 +15,22 @@
 
 ![TaxOntOy の関係分類表と OnTautoLogy のグラフを組み合わせ、分類ごとに閉路・連結成分・到達可能性などを調べ、JSON・テキスト・Mermaid 図に出力する流れ](docs/assets/repository-concept.jpg)
 
-グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.json` を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.12 以降の標準ライブラリだけを使います。📜 分類表は TOON でも JSON でもよく、Ironmate の `parse_json_or_toon`（`vendor/json_structure.py`、TOON コーデックは `vendor/toon_format/`、どちらも `vendor.lock.json` で固定）で読みます。
+グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.toon`（TOON） を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.12 以降の標準ライブラリだけを使います。📜 分類表は TOON でも JSON でもよく、Ironmate の `parse_json_or_toon`（`vendor/json_structure.py`、TOON コーデックは `vendor/toon_format/`、どちらも `vendor.lock.json` で固定）で読みます。
 
 ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `onto.Graph` と `ontolib.graph_algorithms` の次数・弱連結成分・DAG最長経路・循環証跡・トポロジカル順序を利用し、`ontolib.knowledgegraph` は描画に利用します。元の辺行の重複と数値・文字列のIDを保つ射影だけを担当し、独自の次数・成分探索・深度計算は持ちません。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
 
 1. 明示の `--onto-root` / `--taxontoy-root` / `--otl-root`
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
-3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.json`、`tautolib/ontautology_graphs.py`）のある checkout を探します
+3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.toon`、`tautolib/ontautology_graphs.py`）のある checkout を探します
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.json` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.toon` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
 
 ```sh
 python -S topontology.py audit.json audit
 python -S topontology.py audit.json audit --format text
 python -S topontology.py before.json concepts --compare after.json
 python -S topontology.py audit.json concepts --format mermaid --class hierarchy
-python -S topontology.py audit.json audit --classification ../TaxOntOy/otl-relations.json
+python -S topontology.py audit.json audit --classification ../TaxOntOy/otl-relations.toon
 ```
 
 位置引数は `グラフ プロファイル` です。分類表は既定の表を使い、別の表は `--classification` で明示します。
@@ -70,7 +70,7 @@ TaxOntOy の意味分類と ONTO の関係別グラフ操作に、TopOntoLogy �
 渡されたグラフの構造指標なので、関係ごとの影響分析では対象の辺を
 明示的に選んで渡す。実行の成功・失敗や資源制約は別の証跡で検証する。
 
-既存テストは正規 TaxOntOy の `otl-relations.json` を読んで、
+既存テストは正規 TaxOntOy の `otl-relations.toon` を読んで、
 共有下位概念、依存循環の分離、関係名の変化による分類別の構造差を
 `summarize` / `compare_graphs` で確認する。独自分類表、実行器、描画器は
 追加しない。表示は ascii_artist / DRAgoWing / RenderMarket に委譲できる。
@@ -193,7 +193,7 @@ GitHub Actions では同じログと JUnit に `run_id` と `run_attempt` を文
 
 ## 時点の並び
 
-`series` は、同じ分類表でグラフの並びを隣同士で比べます。各時点は `--snapshot ラベル=パス` で、順番どおりに繰り返します。分類表を省くと TaxOntOy の `otl-relations.json` です。`--classification` で別の表を渡せます。ラベルは不透明な文字列です（OnTautoLogy の main のコミット SHA を想定していますが、ネットワークでは取りに行きません）。
+`series` は、同じ分類表でグラフの並びを隣同士で比べます。各時点は `--snapshot ラベル=パス` で、順番どおりに繰り返します。分類表を省くと TaxOntOy の `otl-relations.toon` です。`--classification` で別の表を渡せます。ラベルは不透明な文字列です（OnTautoLogy の main のコミット SHA を想定していますが、ネットワークでは取りに行きません）。
 
 ```sh
 python -S topontology.py series concepts \

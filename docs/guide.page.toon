@@ -22,7 +22,7 @@ blocks[3]:
             blocks[3]:
               - type: card
                 title: 🔎 グラフを調べる
-                text: 位置引数は「グラフ プロファイル」です。分類表を省くと TaxOntOy の otl-relations.json を使います。
+                text: 位置引数は「グラフ プロファイル」です。分類表を省くと TaxOntOy の otl-relations.toon を使います。
                 blocks[2]{type,text}:
                   output,$ python -S topontology.py audit.json audit
                   output,$ python -S topontology.py audit.json audit --format text

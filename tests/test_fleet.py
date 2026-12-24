@@ -167,7 +167,7 @@ class ParityDependencyTests(unittest.TestCase):
         self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: OnTautoLogy", workflow)
         self.assertIn("compare-python-results@main", workflow)
         self.assertIn("repository: myon-bioinformatics/TaxOntOy", workflow)
-        self.assertIn("sparse-checkout: otl-relations.json", workflow)
+        self.assertIn("sparse-checkout: otl-relations.toon", workflow)
         self.assertIn("uv run --no-project --managed-python --python 3.12 -- python -B -S -m unittest discover -s tests -p test_onto_relocation.py -v", workflow)
         ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for subcommand in ("inference", "regenerate", "taxontoy-table", "coverage", "follow-main-check"):
