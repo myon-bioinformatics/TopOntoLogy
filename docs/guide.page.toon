@@ -1,0 +1,93 @@
+schema: pswb-page/1
+title: TopOntoLogy 利用ガイド
+theme: modern
+description: Topology（構造とつながり）と Ontology（意味と概念の体系）の対応を探るプロジェクト。関係の意味ごとに、グラフの構造を調べます。
+icon: ./icon.png
+favicon: ./favicon.png
+blocks[3]:
+  - type: badges
+    items[3]: 🧭 構造を調べる,🔒 読み取り専用・ネットワークに出ない,🐍 Python 3.12+
+  - type: tabs
+    id: guide
+    tabs[2]:
+      - label: 🧩 機能一覧
+        blocks[2]:
+          - type: section
+            title: 📥 取得
+            blocks[2]{type,text}:
+              text,Python 3.12+ と git が必要です。ONTO・TaxOntOy・OnTautoLogy を隣のフォルダに置くと、場所を自動で見つけます。
+              output,"git clone https://github.com/myon-bioinformatics/TopOntoLogy.git\ncd TopOntoLogy"
+          - type: section
+            title: ▶️ 実行
+            blocks[3]:
+              - type: card
+                title: 🔎 グラフを調べる
+                text: 位置引数は「グラフ プロファイル」です。分類表を省くと TaxOntOy の otl-relations.json を使います。
+                blocks[2]{type,text}:
+                  output,$ python -S topontology.py audit.json audit
+                  output,$ python -S topontology.py audit.json audit --format text
+              - type: card
+                title: ↔️ 前後を比べる
+                text: 2つのグラフの差を見ます。 before.json に変更前、after.json に変更後のグラフを用意します。結果を保存するときもこの順番と対象を残すと、後から増加と減少を取り違えずに読めます。
+                blocks[1]{type,text}:
+                  output,$ python -S topontology.py before.json concepts --compare after.json
+              - type: card
+                title: 🧜 図にする
+                text: 分類を選んで Mermaid で出します。
+                blocks[1]{type,text}:
+                  output,$ python -S topontology.py audit.json concepts --format mermaid --class hierarchy
+      - label: 🔬 検証ガイド
+        blocks[1]:
+          - type: runbook
+            id: verify
+            books[2]:
+              - label: 🐍 python
+                intro: 🤖 のついた手順は CI で実際に動かし、出た結果をそのまま載せています。
+                runbook:
+                  key: topontology/python
+                  steps[4]:
+                    - id: get
+                      title: 📥 ファイルを置く
+                      command: "curl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/TopOntoLogy/main/topontology.py"
+                      needs: 🌐 ネットワーク
+                    - id: deps
+                      title: 📥 ONTO と OnTautoLogy を隣に置く
+                      command: "[ -d ../ONTO ] || git clone -q --depth 1 https://github.com/myon-bioinformatics/ONTO ../ONTO\n[ -d ../OnTautoLogy ] || git clone -q --depth 1 https://github.com/myon-bioinformatics/OnTautoLogy ../OnTautoLogy"
+                      needs: 🌐 ネットワーク
+                      run: true
+                    - id: help
+                      title: ❓ ヘルプ
+                      command: ONTO_ROOT=../ONTO OTL_ROOT=../OnTautoLogy python -S topontology.py --help
+                      run: true
+                    - id: audit
+                      title: 🔎 グラフを調べる
+                      command: ONTO_ROOT=../ONTO OTL_ROOT=../OnTautoLogy python -S topontology.py audit.json audit --format text
+                      needs: 📝 入力ファイル
+              - label: ⚡ uv
+                intro: uv があれば Python の版を気にせず動きます。
+                runbook:
+                  key: topontology/uv
+                  steps[3]:
+                    - id: get
+                      title: 📥 ファイルを置く
+                      command: "curl -fsSLO https://raw.githubusercontent.com/myon-bioinformatics/TopOntoLogy/main/topontology.py"
+                      needs: 🌐 ネットワーク
+                    - id: deps
+                      title: 📥 ONTO と OnTautoLogy を隣に置く
+                      command: "[ -d ../ONTO ] || git clone -q --depth 1 https://github.com/myon-bioinformatics/ONTO ../ONTO\n[ -d ../OnTautoLogy ] || git clone -q --depth 1 https://github.com/myon-bioinformatics/OnTautoLogy ../OnTautoLogy"
+                      needs: 🌐 ネットワーク
+                      run: true
+                    - id: help
+                      title: ❓ ヘルプ
+                      command: ONTO_ROOT=../ONTO OTL_ROOT=../OnTautoLogy uv run --no-project python -S topontology.py --help
+                      run: true
+  - type: section
+    title: 🔗 リンク
+    blocks[1]:
+      - type: links
+        items[5]{label,href}:
+          📦 リポジトリ,"https://github.com/myon-bioinformatics/TopOntoLogy"
+          📖 README,"https://github.com/myon-bioinformatics/TopOntoLogy#readme"
+          📄 topontology.py,"https://github.com/myon-bioinformatics/TopOntoLogy/blob/main/topontology.py"
+          🗂️ TaxOntOy,"https://github.com/myon-bioinformatics/TaxOntOy"
+          🧱 ONTO,"https://github.com/myon-bioinformatics/ONTO"
