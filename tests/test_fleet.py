@@ -83,7 +83,7 @@ class SharedJUnitHandoffTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'pull_request' || github.event.schedule == '51 20 * * *'", lint)
         collector = fleet.workflow_job(ROOT, "failure-identity")
         for expected in ("needs: [follow-main, test, actionlint, python-result-parity]",
-                         "if: ${{ !cancelled() && ((needs.test.result != 'skipped') && github.event.schedule != '51 0-19,21-23 * * *' || contains(needs.*.result, 'failure')) }}",
+                         "if: ${{ !cancelled() && ((needs.test.result != 'skipped' && github.event.schedule != '51 0-19,21-23 * * *') || needs.actionlint.result == 'failure' || needs.python-result-parity.result == 'failure') }}",
                          "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
                          "commit-sha: ${{ needs.test.outputs.commit-sha }}", "junit-py3.x/junit.xml",
                          "reusable-junit-identity.yml@main", "contents: read", "actions: read"):

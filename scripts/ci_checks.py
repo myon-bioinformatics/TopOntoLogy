@@ -15,8 +15,11 @@ expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scri
 GITHUB = "https://github.com/"
 OWNER = "myon-bioinformatics"
 DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
-# First-parent commits searched, from main's tip, for the newest merge commit (a squash or bot commit is no pin).
+# First-parent commits searched, from main's tip. Single-parent commits are not inferred to be releases.
 HISTORY = 100
+# TaxOntOy #92 is a verified squash-merged public release, also pinned by CI parity.
+# Its TOON original is required; older two-parent merges contain only the retired JSON.
+REVIEWED_SQUASH_RELEASES = {"TaxOntOy": "bc3f6c1b847c4f5131493c89104220a01dd19d80"}
 # One pinned sparse checkout provides checkout_scope_report and its locked gh_identity observer.
 NAGOYA_PROVIDER = {
     "commit": "fcb802d2bb90502cfe9b8451315893f478a76822",
@@ -235,12 +238,12 @@ def _remote_head(name: str) -> str:
 def _first_parent_merge(checkout: Path, name: str, tip: str) -> tuple[str, int]:
     """The newest merge commit on the first-parent history of tip, and how many newer commits were passed over.
 
-    A tip that is a squash or bot commit is no pin: it has one parent and no pull request merge. Never fall back to it.
+    A single-parent tip is never inferred to be a PR release. Only an exact reviewed squash release may qualify.
     """
     rows = [line.split() for line in _git(checkout, "rev-list", "--first-parent", "--parents",
                                           f"--max-count={HISTORY}", tip).splitlines()]
     for skipped, row in enumerate(rows):
-        if len(row) > 2:
+        if len(row) > 2 or row[0] == REVIEWED_SQUASH_RELEASES.get(name):
             return row[0], skipped
     raise ValueError(f"no first-parent merge commit within {HISTORY} commits of {name} HEAD {tip}")
 
@@ -279,7 +282,7 @@ def _candidate_scope(root: Path, ghi) -> tuple[str, dict[str, str]]:
 def _record_checkout_scope(root: Path, parent: Path) -> dict:
     """Fetch the dependency checkouts beside the candidate and reconcile their actual commit and tree identities.
 
-    Each dependency is pinned to the newest first-parent merge commit of its remote HEAD, resolved before the exact
+    Each dependency is pinned to the newest first-parent merge or exact reviewed squash release of its remote HEAD, resolved before the exact
     fetch so a later main move is not mixed in. The pinned NagoyAction provider supplies checkout_scope_report.
     Equality of identities only: not authenticity, worktree cleanliness or native test success.
     Returns the report with, per dependency, the tip and the number of newer commits passed over.
