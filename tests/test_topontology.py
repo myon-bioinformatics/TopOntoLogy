@@ -645,6 +645,31 @@ class CliErrorAndCoverageTests(unittest.TestCase):
             self.assertIn("source", err)
             self.assertNotIn("Traceback", err)
 
+    def test_toon_classification_reads_as_its_json_twin(self):
+        """📜 A TOON table (TaxOntOy's original) and the same table in JSON summarize alike."""
+        graph = ROOT / "tests/fixtures/graph.json"
+        source = ROOT / "tests/fixtures/relations-v3.json"
+        reader = cli_args.load_vendored("topontology_json_structure", ROOT / "vendor/json_structure.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            twin = Path(tmp) / "relations-v3.toon"
+            twin.write_text(reader.dump_toon(json.loads(source.read_text(encoding="utf-8"))), encoding="utf-8")
+            self.assertEqual(topontology.parse_table(twin.read_text(encoding="utf-8")),
+                             json.loads(source.read_text(encoding="utf-8")))
+            outputs = []
+            for table in (source, twin):
+                code, out = run_main([str(graph), "concepts", "--classification", str(table)])
+                self.assertEqual(code, 0)
+                body = json.loads(out)
+                self.assertEqual(body["provenance"]["classification"]["sha256"],
+                                 hashlib.sha256(table.read_bytes()).hexdigest())
+                del body["provenance"]["classification"]
+                outputs.append(body)
+            self.assertEqual(outputs[0], outputs[1])
+            twin.write_text("demo:\n  narrower: hierarchy\n  narrower: similarity\n", encoding="utf-8")
+            code, _out, err = run_cli(str(graph), "demo", "--classification", str(twin))
+            self.assertEqual(code, 1)
+            self.assertIn("Duplicate key 'narrower'", err)
+
     def test_classification_is_parsed_and_hashed_from_one_read(self):
         graph = ROOT / "tests/fixtures/graph.json"
         other = ROOT / "tests/fixtures/graph-extended.json"

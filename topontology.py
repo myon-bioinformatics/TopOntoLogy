@@ -1755,9 +1755,21 @@ def _classes_for_profile(table, profile):
     return found
 
 
+def parse_table(text):
+    """📜 A classification table, TOON or JSON, read strictly by Ironmate's reader.
+
+    Ironmate's ``ironlib/json_structure.py`` and its TOON codec are vendored under ``vendor/`` (vendor.lock.json).
+    """
+    from topolib import load_cli_args
+
+    reader = load_cli_args().load_vendored(
+        "topontology_json_structure", Path(__file__).resolve().parent / "vendor/json_structure.py")
+    return reader.parse_json_or_toon(text)
+
+
 def _load_classification(path, profile):
     raw = path.read_bytes()
-    table = json.loads(raw.decode("utf-8"))
+    table = parse_table(raw.decode("utf-8"))
     return table, _classes_for_profile(table, profile), {
         "path": path.as_posix(), "sha256": hashlib.sha256(raw).hexdigest(),
     }
