@@ -1788,7 +1788,7 @@ def _require_profile(value):
 
 
 def _resolve_classification(option, tax_explicit):
-    """An explicit table or TaxOntOy's otl-relations.json."""
+    """An explicit table or TaxOntOy's otl-relations.toon."""
     if option is not None:
         return Path(option)
     return onto_path.marker_file("TaxOntOy", tax_explicit, anchor=Path(__file__))
@@ -1822,7 +1822,7 @@ _GRAPH_HELP = (
 def _add_classification_option(parser):
     parser.add_argument(
         "--classification", type=Path,
-        help="classification table (default: TaxOntOy otl-relations.json; "
+        help="classification table (default: TaxOntOy otl-relations.toon; "
              "profiles include audit, concepts, cases, repos)",
     )
 

@@ -53,8 +53,8 @@ def cmd_inference(root: Path) -> int:
         "tests/fixtures/graph.json", "concepts", "--format", "canonical",
     ]), cwd=root, env=clean_env)
     report = json.loads(res.stdout.decode("utf-8"))
-    table = (root / "TaxOntOy/otl-relations.json").read_bytes()
-    assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.json")
+    table = (root / "TaxOntOy/otl-relations.toon").read_bytes()
+    assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.toon")
     assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
     assert report["provenance"]["profile"] == "concepts"
     assert report["classes"]["hierarchy"]["independent_cycles"] == 1
@@ -118,7 +118,7 @@ def cmd_regenerate(root: Path) -> int:
 
 def cmd_taxontoy_table(root: Path) -> int:
     """Verify classification using the sibling TaxOntOy table and negative profile rejection."""
-    table_path = root / "TaxOntOy/otl-relations.json"
+    table_path = root / "TaxOntOy/otl-relations.toon"
     res = cli_args.run_command_bytes(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", "concepts", "--classification", str(table_path), "--format", "canonical",

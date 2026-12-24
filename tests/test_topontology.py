@@ -147,7 +147,7 @@ class SummarizeTests(unittest.TestCase):
     def test_taxonomy_topology_uses_canonical_relation_classes(self):
         """A shared descendant is not a directed hierarchy cycle or execution order."""
         table_path = onto_path.marker_file("TaxOntOy", anchor=ROOT)
-        table = json.loads(table_path.read_text(encoding="utf-8"))
+        table = topontology.parse_table(table_path.read_text(encoding="utf-8"))
         classes = {
             **topontology._classes_for_profile(table, "concepts"),
             **topontology._classes_for_profile(table, "audit"),

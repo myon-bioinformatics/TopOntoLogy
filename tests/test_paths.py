@@ -20,7 +20,7 @@ from test_topontology import ROOT, cli_args, _traced_command, run_cli
 
 MARKER = "ontolib/knowledgegraph.py"
 MODULE = "ontolib.knowledgegraph"
-TABLE = "otl-relations.json"
+TABLE = "otl-relations.toon"
 
 
 @contextmanager
