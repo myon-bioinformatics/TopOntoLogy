@@ -88,8 +88,6 @@ jobs:
           path: ONTO
           persist-credentials: false
           fetch-depth: 1
-      # TaxOntOy main, first-parent merge (Merge pull request #18).
-      # Parents: d272eab68dffbd24c019414abe9ee0464e07ff3d 0a5c47ba19c8ebd9253df16abbeb74b3d690c3aa
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TaxOntOy
@@ -97,8 +95,6 @@ jobs:
           path: TaxOntOy
           persist-credentials: false
           fetch-depth: 1
-      # OnTautoLogy main, first-parent merge (Merge pull request #47).
-      # Parents: 29f9ace4ce1ecec1d2356338c670f5e480fd05de 44d4067e3293dc83e286f86f369c26e077d78c7d
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/OnTautoLogy
