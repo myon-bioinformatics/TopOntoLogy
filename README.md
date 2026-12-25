@@ -81,7 +81,7 @@ TaxOntOy の意味分類と ONTO の関係別グラフ操作に、TopOntoLogy �
 
 JSON はキー順を固定した一つの文書です。`--format canonical` と `--format json` は同じバイト列で、`--json` は `--format json` の省略です。既定は json です。`--format text` は同じ内容の行です。
 
-`--format mermaid --class 分類名` は、その分類の辺だけを ONTO の `graph_mermaid` で描きます。
+`--format mermaid --class 分類名` は、その分類の辺だけを DRAgoWing の `graph_mermaid`（`topolib/relation_mermaid.py` に固定版）で描きます。
 
 `--compare 別のグラフ` は、同じ分類表と同じプロファイルで二つのグラフを比べ、差分は右から左を引いた値です。`--class 左 --compare-class 右` は、一つのグラフの二つの分類を比べます。
 

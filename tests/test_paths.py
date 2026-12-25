@@ -232,7 +232,7 @@ class CliResolutionTests(unittest.TestCase):
             fake = Path(tmp) / "fake"
             fake.mkdir()
             _touch(fake / MARKER,
-                "def graph_mermaid(*_a, **_k):\n"
+                "def build_graph(*_a, **_k):\n"
                 "    raise RuntimeError('WRONG_ONTO')\n",
             )
             _touch(fake / "ontolib/graph_algorithms.py",
@@ -300,7 +300,7 @@ class CliResolutionTests(unittest.TestCase):
             self.assertIn("TAXONTOY_ROOT", err)
             self.assertNotIn("Traceback", err)
 
-    def test_empty_knowledgegraph_is_one_line_on_the_cli(self):
+    def test_incomplete_onto_root_is_one_line_on_the_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / "onto"
             empty.mkdir()
@@ -314,7 +314,7 @@ class CliResolutionTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertNotIn("Traceback", err)
         self.assertEqual(err.count("\n"), 1)
-        self.assertIn("knowledgegraph", err)
+        self.assertIn("onto", err)  # the marker alone: no onto.py beside it
 
     def test_import_error_reraises_off_the_cli(self):
         self.enterContext(patch.dict(sys.modules))
@@ -324,6 +324,8 @@ class CliResolutionTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 _touch(Path(tmp) / MARKER, "")
+                _touch(Path(tmp) / "onto.py", "")  # an ONTO without Graph, first on the path
+                sys.modules.pop("onto", None)
                 sys.path.insert(0, tmp)
                 with self.assertRaises(ImportError):
                     topontology._load_graph_api()

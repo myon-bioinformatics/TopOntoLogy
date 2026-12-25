@@ -164,7 +164,7 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         coveragerc = tmp_dir / "coveragerc.ini"
-        coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nomit = */topolib/onto_path.py\nparallel = true\nrelative_files = true\n", encoding="utf-8")
+        coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nomit = */topolib/onto_path.py,*/topolib/relation_mermaid.py\nparallel = true\nrelative_files = true\n", encoding="utf-8")
         env = os.environ.copy()
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
         # Combine only this execution's data (never a leftover .coverage.*).

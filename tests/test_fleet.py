@@ -23,6 +23,8 @@ class VendorLock(unittest.TestCase):
             "tests/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
             "topolib/onto_path.py": ("myon-bioinformatics/ONTO", "ontolib/onto_path.py"),
             "topolib/ONTO-LICENSE": ("myon-bioinformatics/ONTO", "LICENSE"),
+            "topolib/relation_mermaid.py": ("myon-bioinformatics/DRAgoWing", "dragolib/relation_mermaid.py"),
+            "topolib/DRAgoWing-LICENSE": ("myon-bioinformatics/DRAgoWing", "LICENSE"),
             "formal/lean-toolchain": (fleet.PARENT, "tests/fixtures/lean/lean-toolchain"),
         })
 
@@ -208,7 +210,7 @@ class CoverageExecutionTests(unittest.TestCase):
                 if argv[3] == "run":
                     config = Path(kwargs["env"]["COVERAGE_PROCESS_START"]).read_text(encoding="utf-8")
                     self.assertIn("source = topontology,topolib\n", config)
-                    self.assertIn("omit = */topolib/onto_path.py\n", config)
+                    self.assertIn("omit = */topolib/onto_path.py,*/topolib/relation_mermaid.py\n", config)
                     self.assertEqual(argv[6:],
                                      ("-m", "pytest", "-q", "--noconftest",
                                       "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py", "-n", "auto"))

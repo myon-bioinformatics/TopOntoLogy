@@ -21,7 +21,7 @@ class OntoRelocationTests(unittest.TestCase):
     def test_cli_rejects_old_layout_dependency(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
-            for name in ("topontology.py", "topolib/__init__.py", "topolib/onto_path.py",
+            for name in ("topontology.py", "topolib/__init__.py", "topolib/onto_path.py", "topolib/relation_mermaid.py",
                          "topolib/checkout-roots.json", "tests/fixtures/graph.json",
                          "tests/fixtures/classes.json"):
                 dest = stage / name
