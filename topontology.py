@@ -18,7 +18,6 @@ from topolib import onto_path
 def _load_graph_api():
     """Import ONTO's graph helpers. A missing name is one line on the CLI."""
     try:
-        from ontolib.knowledgegraph import graph_mermaid
         from onto import Graph
         from ontolib.graph_algorithms import dag_longest_paths, degree_counts, relation_cycles, topological_order, weakly_connected_components
         onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
@@ -27,7 +26,7 @@ def _load_graph_api():
             print(error, file=sys.stderr)
             raise SystemExit(1) from None
         raise
-    return graph_mermaid, relation_cycles, topological_order, Graph, degree_counts, weakly_connected_components, dag_longest_paths
+    return relation_cycles, topological_order, Graph, degree_counts, weakly_connected_components, dag_longest_paths
 
 
 def _boot():
@@ -53,7 +52,7 @@ def _boot():
     return _load_graph_api()
 
 
-(graph_mermaid, relation_cycles, topological_order, Graph, degree_counts,
+(relation_cycles, topological_order, Graph, degree_counts,
  weakly_connected_components, dag_longest_paths) = _boot()
 
 
@@ -184,7 +183,7 @@ def _untag_path(path):
 
 
 def _mermaid_terms(nodes):
-    """Unique string IDs for ONTO ``graph_mermaid``.
+    """Unique string IDs for DRAgoWing ``graph_mermaid`` (topolib/relation_mermaid.py).
 
     String IDs are kept as-is so existing diagrams do not change. When two
     original IDs would share the same ``str()`` form, non-string IDs are
@@ -205,11 +204,11 @@ def _mermaid_terms(nodes):
 
 
 def _mermaid_names(nodes, labels, terms):
-    """Box labels for ONTO ``graph_mermaid``.
+    """Box labels for DRAgoWing ``graph_mermaid``.
 
     Unique display strings are left unchanged. When two nodes would share a
     box label, the disambiguated term from ``_mermaid_terms`` is used so
-    unnamed ``1`` and ``"1"`` stay distinguishable after ONTO renumbers IDs.
+    unnamed ``1`` and ``"1"`` stay distinguishable after graph_mermaid renumbers IDs.
     """
     display = {node: node_text(labels.get(node, node)) for node in nodes}
     counts = {}
@@ -980,7 +979,7 @@ def _node_labels(graph):
 
 
 def render_mermaid(graph, edges, provenance, class_name):
-    """Class subgraph via ONTO ``graph_mermaid``, with provenance in Mermaid comments."""
+    """Class subgraph via DRAgoWing ``graph_mermaid``, with provenance in Mermaid comments."""
     labels = _node_labels(graph)
     present = sorted(
         {node for edge in edges for node in _ends(edge)},
@@ -991,7 +990,9 @@ def render_mermaid(graph, edges, provenance, class_name):
     ordered = sorted(edges, key=lambda edge: (
         node_sort_key(edge["source"]), edge_relation(edge),
         node_sort_key(edge["target"]), edge.get("basis") or ""))
-    diagram = graph_mermaid({
+    from topolib import relation_mermaid  # 🕸️ DRAgoWing's, pinned in vendor.lock.json
+
+    diagram = relation_mermaid.graph_mermaid({
         "nodes": [
             {"id": terms[node], "name": names[node]}
             for node in present
