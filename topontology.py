@@ -1846,51 +1846,47 @@ def _resolve_boundary(value):
     return Path(value)
 
 
+def _add_format_options(parser, help="text summary, or one sorted JSON document for json and canonical (default: json)",
+                        *, mermaid=False):
+    """``--format`` and its ``--json`` shorthand; ``_resolve_format`` reads both."""
+    choices = ("text", "json", "canonical", "mermaid") if mermaid else ("text", "json", "canonical")
+    parser.add_argument("--format", choices=choices, default=None, help=help)
+    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+
+
+def _write_text(text, output):
+    """The rendered document to ``-o PATH``, or to stdout."""
+    if output is None:
+        sys.stdout.write(text)
+    else:
+        output.write_text(text, encoding="utf-8")
+
+
 def _resolve_format(args):
     if args.json and args.format not in (None, "json", "canonical"):
         raise ValueError("--json cannot be combined with a different --format")
     return args.format or DEFAULT_FORMAT
 
 
-def _parse_snapshot_token(token):
-    text = token.strip()
-    if not text:
-        return None
-    label, separator, path = text.partition("=")
-    label, path = label.strip(), path.strip()
-    if not separator or not label or not path:
-        raise ValueError("snapshot must be LABEL=PATH")
-    return label, Path(path)
+def _resolve_pairs(raw_args, what):
+    """``NAME=PATH`` tokens as ``(name, Path)``; blank tokens are skipped.
 
-
-def _parse_lock_token(token):
-    text = token.strip()
-    if not text:
-        return None
-    repository, separator, path = text.partition("=")
-    repository, path = repository.strip(), path.strip()
-    if not separator or not repository or not path:
-        raise ValueError("lock must be REPOSITORY=PATH")
-    return repository, Path(path)
-
-
-def _resolve_pairs(raw_args, parse, what):
+    ``what`` is the error ("lock must be REPOSITORY=PATH"): a malformed token,
+    or only blank tokens, raise it.
+    """
     parsed = []
     for token in raw_args:
-        item = parse(token)
-        if item is not None:
-            parsed.append(item)
+        text = token.strip()
+        if not text:
+            continue
+        name, separator, path = text.partition("=")
+        name, path = name.strip(), path.strip()
+        if not separator or not name or not path:
+            raise ValueError(what)
+        parsed.append((name, Path(path)))
     if raw_args and not parsed:
         raise ValueError(what)
     return parsed
-
-
-def _resolve_locks(raw_args):
-    return _resolve_pairs(raw_args, _parse_lock_token, "lock must be REPOSITORY=PATH")
-
-
-def _resolve_snapshots(raw_args):
-    return _resolve_pairs(raw_args, _parse_snapshot_token, "snapshot must be LABEL=PATH")
 
 
 def _vendor_copies(locks):
@@ -2707,8 +2703,7 @@ def series_main(argv):
                              "aoi-siblings reads SIBLINGS from a Python file; "
                              "py-imports reads a py-imports/1 manifest of local source directories "
                              "(default: %(default)s)")
-    parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser)
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",help="cycles listed per class, 0 or more (default: %(default)s)")
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
@@ -2720,7 +2715,7 @@ def series_main(argv):
     table, classes, classification_record = _load_classification(classification, profile)
     directions = _direction_map(table)
     snapshots = []
-    for label, path in _resolve_snapshots(args.snapshot):
+    for label, path in _resolve_pairs(args.snapshot, "snapshot must be LABEL=PATH"):
         snapshots.append({
             "label": label,
             "path": path,
@@ -2737,10 +2732,7 @@ def series_main(argv):
     }
     document_body = document(body, provenance)
     text = _series_text(document_body) if fmt == "text" else dump_json(document_body)
-    if args.output is None:
-        sys.stdout.write(text)
-    else:
-        args.output.write_text(text, encoding="utf-8")
+    _write_text(text, args.output)
     return 0
 
 
@@ -2782,13 +2774,12 @@ def impact_main(argv):
     parser.add_argument("--lock", action="append", default=[], metavar="REPOSITORY=PATH",
                         help="vendor-lock/1 owned by REPOSITORY")
     _add_root_options(parser)
-    parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser)
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
     fmt = _resolve_format(args)
     loaded = []
-    for repository, path in _resolve_locks(args.lock):
+    for repository, path in _resolve_pairs(args.lock, "lock must be REPOSITORY=PATH"):
         loaded.append({
             "repository": repository,
             "path": path,
@@ -2810,10 +2801,7 @@ def impact_main(argv):
     }
     document_body = document(body, provenance)
     text = _impact_text(document_body) if fmt == "text" else dump_json(document_body)
-    if args.output is None:
-        sys.stdout.write(text)
-    else:
-        args.output.write_text(text, encoding="utf-8")
+    _write_text(text, args.output)
     return 0
 
 
@@ -2821,21 +2809,6 @@ def _resolve_optional(value):
     if value is None:
         return None
     return Path(value)
-
-
-def _parse_source_token(token):
-    text = token.strip()
-    if not text:
-        return None
-    repo, separator, path = text.partition("=")
-    repo, path = repo.strip(), path.strip()
-    if not separator or not repo or not path:
-        raise ValueError("source must be REPO=PATH")
-    return repo, Path(path)
-
-
-def _resolve_sources(raw_args):
-    return _resolve_pairs(raw_args, _parse_source_token, "source must be REPO=PATH")
 
 
 def _load_sources(pairs):
@@ -2914,14 +2887,13 @@ def deps_main(argv):
     parser.add_argument("--source", action="append", default=[], metavar="REPO=PATH",
                         help="local source directory for one repo")
     _add_root_options(parser)
-    parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser)
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
     fmt = _resolve_format(args)
     declared = _require_path(args.declared, "declared file")
     import_map_path = _resolve_optional(args.import_map)
-    sources = _load_sources(_resolve_sources(args.source))
+    sources = _load_sources(_resolve_pairs(args.source, "source must be REPO=PATH"))
     body, files = dependency_report(declared, sources, import_map_path)
     provenance = {
         "declared": file_record(declared),
@@ -2942,10 +2914,7 @@ def deps_main(argv):
         provenance["import_map"] = file_record(import_map_path)
     document_body = document(body, provenance)
     text = _deps_text(document_body) if fmt == "text" else dump_json(document_body)
-    if args.output is None:
-        sys.stdout.write(text)
-    else:
-        args.output.write_text(text, encoding="utf-8")
+    _write_text(text, args.output)
     return 0
 
 
@@ -3020,8 +2989,7 @@ def excluded_main(argv):
                              "aoi-siblings reads SIBLINGS from a Python file; "
                              "py-imports reads a py-imports/1 manifest of local source directories "
                              "(default: %(default)s)")
-    parser.add_argument("--format", choices=("text", "json", "canonical"), default=None,help="text summary, or one sorted JSON document for json and canonical (default: json)")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser)
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",help="cycles listed per class, 0 or more (default: %(default)s)")
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
@@ -3036,10 +3004,7 @@ def excluded_main(argv):
     body = excluded_impact(graph, classes, table, profile, cycle_limit=args.cycle_limit)
     document_body = document(body, input_provenance(file_record(graph_path), classification_record, profile))
     text = _excluded_text(document_body) if fmt == "text" else dump_json(document_body)
-    if args.output is None:
-        sys.stdout.write(text)
-    else:
-        args.output.write_text(text, encoding="utf-8")
+    _write_text(text, args.output)
     return 0
 
 
@@ -3074,8 +3039,8 @@ def properties_main(argv):
                              "aoi-siblings reads SIBLINGS from a Python file; "
                              "py-imports reads a py-imports/1 manifest of local source directories "
                              "(default: %(default)s)")
-    parser.add_argument("--format", choices=("text", "json", "canonical", "mermaid"), default=None,help="text summary, sorted JSON (json and canonical are the same; default: json), or mermaid for the witness picked by --class/--relation/--property")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser, "text summary, sorted JSON (json and canonical are the same; default: json), "
+                                "or mermaid for the witness picked by --class/--relation/--property", mermaid=True)
     parser.add_argument("--baseline", type=Path, metavar="GRAPH", help="earlier graph under the same classification")
     parser.add_argument("--baseline-report", type=Path, metavar="REPORT", help="earlier properties JSON")
     parser.add_argument("--fail-on-regression", action="store_true",
@@ -3121,10 +3086,7 @@ def properties_main(argv):
         text = render_mermaid({"nodes": [], "edges": witness["edges"]}, witness["edges"], provenance, label)
     else:
         text = _properties_text(report) if fmt == "text" else dump_json(report)
-    if args.output is None:
-        sys.stdout.write(text)
-    else:
-        args.output.write_text(text, encoding="utf-8")
+    _write_text(text, args.output)
     if "regression" not in body:
         return 0
     return _regression_status(body, args.fail_on_regression)
@@ -3135,33 +3097,11 @@ def main(argv=None):
         argv = sys.argv[1:]
     else:
         argv = list(argv)
-    if argv[:1] == ["properties"]:
+    command = {"properties": properties_main, "excluded": excluded_main, "series": series_main,
+               "deps": deps_main, "impact": impact_main}.get(argv[0] if argv else None)
+    if command is not None:
         try:
-            return properties_main(argv[1:])
-        except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
-            print(error, file=sys.stderr)
-            return 1
-    if argv[:1] == ["excluded"]:
-        try:
-            return excluded_main(argv[1:])
-        except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
-            print(error, file=sys.stderr)
-            return 1
-    if argv[:1] == ["series"]:
-        try:
-            return series_main(argv[1:])
-        except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
-            print(error, file=sys.stderr)
-            return 1
-    if argv[:1] == ["deps"]:
-        try:
-            return deps_main(argv[1:])
-        except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
-            print(error, file=sys.stderr)
-            return 1
-    if argv[:1] == ["impact"]:
-        try:
-            return impact_main(argv[1:])
+            return command(argv[1:])
         except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
             print(error, file=sys.stderr)
             return 1
@@ -3175,10 +3115,8 @@ def main(argv=None):
     parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
     _add_root_options(parser)
-    parser.add_argument("--format", choices=("text", "json", "canonical", "mermaid"),
-                        help="json and canonical write the same sorted JSON document (default: json); "
-                             "text is a line summary; mermaid draws one class")
-    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    _add_format_options(parser, "json and canonical write the same sorted JSON document (default: json); "
+                                "text is a line summary; mermaid draws one class", mermaid=True)
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",
                         help=f"maximum representative cycles to keep per class (default: {DEFAULT_CYCLE_LIMIT})")
     parser.add_argument("--class", dest="class_name",
@@ -3308,10 +3246,7 @@ def main(argv=None):
                 }
             body = document(report, provenance)
             text = render_text(body) if fmt == "text" else dump_json(body)
-        if args.output is None:
-            sys.stdout.write(text)
-        else:
-            args.output.write_text(text, encoding="utf-8")
+        _write_text(text, args.output)
     except (OSError, json.JSONDecodeError, KeyError, ValueError, TypeError) as error:
         print(error, file=sys.stderr)
         return 1
