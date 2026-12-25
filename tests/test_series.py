@@ -325,7 +325,7 @@ class SeriesCliTests(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(out, "")
         with self.assertRaises(ValueError) as raised:
-            topontology._resolve_snapshots(["   ", "\t"])
+            topontology._resolve_pairs(["   ", "\t"], "snapshot must be LABEL=PATH")
         self.assertIn("LABEL=PATH", str(raised.exception))
         code, out, err = run_cli(
             "series", "demo", "--classification", "tests/fixtures/classes.json",
