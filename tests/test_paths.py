@@ -356,6 +356,28 @@ class CliResolutionTests(unittest.TestCase):
         self.assertEqual(err.count("\n"), 1)
         self.assertIn("onto", err)  # the marker alone: no onto.py beside it
 
+    def test_help_rejects_explicit_missing_otl_root(self):
+        # The no-checkout help exception must not turn a named bad root into success.
+        with tempfile.TemporaryDirectory(prefix="topology-移設-") as tmp:
+            missing = Path(tmp) / "missing-otl"
+            clean = {onto_path.ONTO_ENV: str(REAL_ONTO),
+                     onto_path.OTL_ENV: None, "PYTHONPATH": None}
+            for command in (("--help",), ("deps", "-h")):
+                for via in ("flag", "environment"):
+                    with self.subTest(command=command, via=via):
+                        args = (*command, "--otl-root", str(missing)) if via == "flag" else command
+                        env = dict(clean)
+                        if via == "environment":
+                            env[onto_path.OTL_ENV] = str(missing)
+                        code, out, err = run_cli(*args, env=env)
+                        self.assertEqual(code, 1, err)
+                        self.assertEqual(out, "")
+                        self.assertIn(onto_path.OTL_ENV, err)
+                        self.assertIn(str(missing.resolve()), err)
+                        self.assertNotIn("Traceback", err)
+                        self.assertEqual(err.count("\n"), 1)
+            self.assertFalse(missing.exists())
+
     def test_import_error_reraises_off_the_cli(self):
         self.enterContext(patch.dict(sys.modules))
         saved_module = sys.modules.get(MODULE)
