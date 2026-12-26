@@ -207,19 +207,23 @@ def _mermaid_terms(nodes):
 
     String IDs are kept as-is so existing diagrams do not change. When two
     original IDs would share the same ``str()`` form, non-string IDs are
-    written as ``{type}:{text}``.
+    written as ``{type}:{text}``, appending colons if that ID is already reserved.
     """
     counts = {}
     for node in nodes:
         text = node_text(node)
         counts[text] = counts.get(text, 0) + 1
-    terms = {}
+    terms = {node: node_text(node) for node in nodes
+             if counts[node_text(node)] == 1 or isinstance(node, str)}
+    occupied = set(terms.values())
     for node in nodes:
-        text = node_text(node)
-        if counts[text] == 1 or isinstance(node, str):
-            terms[node] = text
-        else:
-            terms[node] = f"{type(node).__name__}:{text}"
+        if node in terms:
+            continue
+        term = f"{type(node).__name__}:{node_text(node)}"
+        while term in occupied:
+            term += ":"
+        terms[node] = term
+        occupied.add(term)
     return terms
 
 
