@@ -23,7 +23,7 @@ ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です�
 2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
 3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.toon`、`tautolib/ontautology_graphs.py`）のある checkout を探します
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.toon` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じくグラフを処理する実行に必要です。ただし、場所を明示せず既定の探索で ONTO / OnTautoLogy の checkout が見つからない場合も、`--help` と各サブコマンドの `-h` は説明を表示します（終了コード 0）。場所を明示した CLI 実行で必要な checkout が不正な場合は、ヘルプ要求でもエラーになります。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.toon` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
 
 ```sh
 python -S topontology.py audit.json audit
