@@ -285,6 +285,17 @@ class CliResolutionTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0)
                 self.assertIn("ONTO", refused.stderr)
                 self.assertEqual(refused.stdout, "")
+        # The stand-ins exist only for --help with nothing named; if one were ever called it raises the original error.
+        error = onto_path.RootError("ONTO が見つからない")
+        with patch.object(sys, "argv", ["topontology", "--help"]), patch.object(topontology, "_ROOT_GIVEN", False):
+            first, second = topontology._help_only(error, 2)
+            with self.assertRaises(onto_path.RootError) as raised:
+                second("graph", key=1)
+            self.assertIs(raised.exception, error)
+            with patch.object(topontology, "_ROOT_GIVEN", True):
+                self.assertIsNone(topontology._help_only(error, 2))
+        with patch.object(sys, "argv", ["topontology", "graph.json"]), patch.object(topontology, "_ROOT_GIVEN", False):
+            self.assertIsNone(topontology._help_only(error, 2))
 
     def test_commands_with_an_explicit_table_do_not_need_taxontoy(self):
         with tempfile.TemporaryDirectory() as tmp:

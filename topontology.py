@@ -38,8 +38,6 @@ def _load_graph_api():
         from ontolib.graph_algorithms import dag_longest_paths, degree_counts, relation_cycles, topological_order, weakly_connected_components
         onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
     except (ImportError, onto_path.RootError) as error:
-        if stand_ins := _help_only(error, 6):
-            return stand_ins
         if __name__ == "__main__":
             print(error, file=sys.stderr)
             raise SystemExit(1) from None
