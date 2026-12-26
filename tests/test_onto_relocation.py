@@ -22,6 +22,37 @@ PROVIDERS = ("vendor/onto.py", "vendor/ontolib/graph_algorithms.py", "vendor/tau
 
 
 class ProviderRelocationTests(unittest.TestCase):
+    def test_pinned_origin_matches_the_declared_module_path(self):
+        import importlib.util
+        from unittest.mock import patch
+        import topolib
+
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules), patch.object(sys, "path", sys.path.copy()):
+            root = Path(directory).resolve()
+            vendor = root / "vendor"
+            with patch.object(topolib, "_ROOT", root):
+                for module in ("onto", "ontolib.graph_algorithms", "tautolib.ontautology_graphs"):
+                    expected = vendor.joinpath(*module.split(".")).with_suffix(".py")
+                    cases = (
+                        (expected, True),
+                        (expected.with_stem(expected.stem + "_old"), False),
+                        (vendor / "decoy" / expected.name, False),
+                        (root / "outside" / expected.name, False),
+                    )
+                    for path, accepted in cases:
+                        with self.subTest(module=module, path=path.relative_to(root)):
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            path.write_text("marker = 42\n", encoding="utf-8")
+                            spec = importlib.util.spec_from_file_location(module, path)
+                            loaded = importlib.util.module_from_spec(spec)
+                            spec.loader.exec_module(loaded)
+                            with patch.dict(sys.modules, {module: loaded}):
+                                if accepted:
+                                    self.assertEqual(topolib.pinned(module, "marker"), (42,))
+                                else:
+                                    with self.assertRaisesRegex(ImportError, module):
+                                        topolib.pinned(module, "marker")
+
     def test_cli_runs_on_its_pinned_copies_and_ignores_checkouts_beside_it(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
