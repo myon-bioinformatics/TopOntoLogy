@@ -3,7 +3,7 @@
   "files": [
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "ref": "main",
+      "ref": "f0801646d044e7379750f989be89435ff5c47eb3",
       "commit": "f0801646d044e7379750f989be89435ff5c47eb3",
       "source": "tools/fleet_check.py",
       "destination": "vendor/fleet_check.py",
@@ -31,36 +31,45 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "437eb2b0adde7644576a7a07ff03236a19ca8ad1",
-      "source": "ontolib/onto_path.py",
-      "destination": "topolib/onto_path.py",
-      "blob_sha": "800fd6f94369e3bf2ae0b42ecab1fe067dc70fe5",
-      "sha256": "1de30be7cb7b8b8c0b73bb02d4acdc498ea7bf762c689d0f0e2f7b38d854e635"
+      "commit": "c85f4b5603e8153f4769bc0582684443ee726892",
+      "source": "onto.py",
+      "destination": "vendor/onto.py",
+      "blob_sha": "466d777202885151de0304a739076ca6a1ebef5b",
+      "sha256": "2faddab12312273bb0c9c12166640f073cf90c1f3909f1f90aa73fddbf62befd"
     },
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "437eb2b0adde7644576a7a07ff03236a19ca8ad1",
+      "commit": "c85f4b5603e8153f4769bc0582684443ee726892",
+      "source": "ontolib/graph_algorithms.py",
+      "destination": "vendor/ontolib/graph_algorithms.py",
+      "blob_sha": "92e3660e46b676de0584d5edc43cfd7b4a8fb716",
+      "sha256": "9a9d63950719f546ed500a808cb7bbbe5ed10939a2099731955ffce01d6ba65d"
+    },
+    {
+      "repository": "myon-bioinformatics/ONTO",
+      "ref": "main",
+      "commit": "c85f4b5603e8153f4769bc0582684443ee726892",
       "source": "LICENSE",
-      "destination": "topolib/ONTO-LICENSE",
+      "destination": "vendor/ONTO-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     },
     {
       "repository": "myon-bioinformatics/xprobe",
       "ref": "main",
-      "commit": "8f0e3475eec05dd76114b4aa9dccd3c7f3e3aa1d",
+      "commit": "69f2a95e5aa277603d42645df3173c08f91aff65",
       "source": "xprobe.py",
-      "destination": "tests/xprobe.py",
+      "destination": "vendor/xprobe.py",
       "blob_sha": "2019c12fbe7307de25231d3e34b44c95a6e7c484",
       "sha256": "4ceb71fc000bdfd209cdc9c3ba1632f3ad93d966fd747f392ba7813f3604edf3"
     },
     {
       "repository": "myon-bioinformatics/xprobe",
       "ref": "main",
-      "commit": "8f0e3475eec05dd76114b4aa9dccd3c7f3e3aa1d",
+      "commit": "69f2a95e5aa277603d42645df3173c08f91aff65",
       "source": "LICENSE",
-      "destination": "tests/xprobe-LICENSE",
+      "destination": "vendor/xprobe-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     },
@@ -196,6 +205,78 @@
       "commit": "0d7cb59ca428390906b92dc36c2af4008d224915",
       "source": "LICENSE",
       "destination": "topolib/DRAgoWing-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/OnTautoLogy",
+      "ref": "main",
+      "commit": "94e89a628c7f8c9fe58e025aa878719fd2208e23",
+      "source": "tautolib/ontautology_graphs.py",
+      "destination": "vendor/tautolib/ontautology_graphs.py",
+      "blob_sha": "4d3750670497abc80f16c6918b3df47a6ffca98d",
+      "sha256": "e532c283c7a64d8083ca180fcb965c3b74a03f59ebb6d585bdf69b0a5610d317"
+    },
+    {
+      "repository": "myon-bioinformatics/OnTautoLogy",
+      "ref": "main",
+      "commit": "94e89a628c7f8c9fe58e025aa878719fd2208e23",
+      "source": "LICENSE",
+      "destination": "vendor/OnTautoLogy-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/PythDRagoras",
+      "ref": "main",
+      "commit": "2a44dacf92fa76c6bbdd84f4d9da4976db589f82",
+      "source": "pythlib/conditions.py",
+      "destination": "vendor/pythlib/conditions.py",
+      "blob_sha": "da5c59d3d5cfc85a4f23f866f25512907622a899",
+      "sha256": "afe82063c303343af5c8baf063631bd6def6cae28120dc8f822922270fff4c88"
+    },
+    {
+      "repository": "myon-bioinformatics/PythDRagoras",
+      "ref": "main",
+      "commit": "2a44dacf92fa76c6bbdd84f4d9da4976db589f82",
+      "source": "LICENSE",
+      "destination": "vendor/PythDRagoras-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/gh_identity",
+      "ref": "main",
+      "commit": "36d8a219b51ca99a2c6562625f5f3a6ecf1bbf2d",
+      "source": "gh_identity.py",
+      "destination": "vendor/gh_identity.py",
+      "blob_sha": "2c81a801a846ae67e706532043d37de3913c39d5",
+      "sha256": "8130830c753c8485badbcf944f4eae8458627048569efab84081bf11cba858b9"
+    },
+    {
+      "repository": "myon-bioinformatics/gh_identity",
+      "ref": "main",
+      "commit": "36d8a219b51ca99a2c6562625f5f3a6ecf1bbf2d",
+      "source": "LICENSE",
+      "destination": "vendor/gh_identity-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/TaxOntOy",
+      "ref": "main",
+      "commit": "97b54974fef4fee54727f079121395669fe4e5ea",
+      "source": "otl-relations.toon",
+      "destination": "vendor/otl-relations.toon",
+      "blob_sha": "e5b13391334e0b9797c6b31fc272404f685fec5d",
+      "sha256": "e1b28dbeafd306e284f5498acb4d24d082a4f5867ae28b53082a9d330e813ea9"
+    },
+    {
+      "repository": "myon-bioinformatics/TaxOntOy",
+      "ref": "main",
+      "commit": "97b54974fef4fee54727f079121395669fe4e5ea",
+      "source": "LICENSE",
+      "destination": "vendor/TaxOntOy-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }

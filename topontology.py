@@ -5,7 +5,6 @@ import argparse
 import ast
 import hashlib
 import json
-import os
 import statistics
 import sys
 from collections import Counter, defaultdict, deque
@@ -13,106 +12,17 @@ from copy import deepcopy
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from topolib import onto_path
+from topolib import pinned
+from topolib import shipped
 
-
-# A root named by an option or the environment is a claim to check, even for --help; only the default search may come up empty.
-_ROOT_GIVEN = any(spec["env"] in os.environ or any(arg.split("=")[0] == spec["flag"] for arg in sys.argv[1:]) for spec in onto_path.ROOTS.values())
-
-
-def _help_only(error, count):
-    """ℹ️ --help reads no graph, so a sibling checkout the default search did not find must not hide it: COUNT stand-ins that raise ERROR if ever called."""
-    if not {"-h", "--help"} & set(sys.argv[1:]) or _ROOT_GIVEN:
-        return None
-
-    def missing(*_args, **_kwargs):
-        raise error
-
-    return (missing,) * count
-
-
-def _load_graph_api():
-    """Import ONTO's graph helpers. A missing name is one line on the CLI."""
-    try:
-        from onto import Graph
-        from ontolib.graph_algorithms import dag_longest_paths, degree_counts, relation_cycles, topological_order, weakly_connected_components
-        onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
-    except (ImportError, onto_path.RootError) as error:
-        if __name__ == "__main__":
-            print(error, file=sys.stderr)
-            raise SystemExit(1) from None
-        raise
-    return relation_cycles, topological_order, Graph, degree_counts, weakly_connected_components, dag_longest_paths
-
-
-def _boot():
-    """Import the roots that ship modules. Other roots wait until they are used.
-
-    As a script, ``--onto-root``, ``--taxontoy-root``, and ``--otl-root`` win over
-    the environment. Importing the module uses the environment or a sibling checkout.
-    """
-    explicit = None
-    if __name__ == "__main__":
-        try:
-            explicit = onto_path.explicit_from_argv(sys.argv[1:])
-        except onto_path.RootError as error:
-            print(error, file=sys.stderr)
-            raise SystemExit(1) from None
-    try:
-        onto_path.bind(Path(__file__), explicit, names=onto_path.import_roots())
-    except onto_path.RootError as error:
-        if stand_ins := _help_only(error, 6):
-            return stand_ins
-        if __name__ == "__main__":
-            print(error, file=sys.stderr)
-            raise SystemExit(1) from None
-        raise
-    return _load_graph_api()
-
-
-(relation_cycles, topological_order, Graph, degree_counts,
- weakly_connected_components, dag_longest_paths) = _boot()
-
-
-def _load_otl_api():
-    """Import OnTautoLogy's graph procedures. A missing name is one line on the CLI."""
-    try:
-        from tautolib.ontautology_graphs import (
-            collapse_reciprocal,
-            cycle_basis,
-            directed_cycle_witness,
-            first_parent_lag,
-            set_cover_min,
-            single_points_of_failure,
-            transitivity_witness,
-        )
-    except ImportError as error:
-        if stand_ins := _help_only(error, 7):
-            return stand_ins
-        if __name__ == "__main__":
-            print(error, file=sys.stderr)
-            raise SystemExit(1) from None
-        raise
-    return (
-        collapse_reciprocal,
-        cycle_basis,
-        directed_cycle_witness,
-        first_parent_lag,
-        set_cover_min,
-        single_points_of_failure,
-        transitivity_witness,
-    )
-
-
-(
-    collapse_reciprocal,
-    cycle_basis,
-    directed_cycle_witness,
-    first_parent_lag,
-    set_cover_min,
-    single_points_of_failure,
-    transitivity_witness,
-) = _load_otl_api()
+# 📦 ONTO's typed graph and graph procedures, and OnTautoLogy's graph evidence adapters: pinned copies under vendor/.
+(Graph,) = pinned("onto", "Graph")
+(dag_longest_paths, degree_counts, relation_cycles, topological_order,
+ weakly_connected_components) = pinned("ontolib.graph_algorithms", "dag_longest_paths", "degree_counts", "relation_cycles",
+                                       "topological_order", "weakly_connected_components")
+(collapse_reciprocal, cycle_basis, directed_cycle_witness, first_parent_lag, set_cover_min, single_points_of_failure,
+ transitivity_witness) = pinned("tautolib.ontautology_graphs", "collapse_reciprocal", "cycle_basis", "directed_cycle_witness",
+                                "first_parent_lag", "set_cover_min", "single_points_of_failure", "transitivity_witness")
 
 __version__ = "0.9.0"
 TOOL_NAME = "topontology"
@@ -1788,7 +1698,7 @@ def parse_table(text):
     from topolib import load_cli_args
 
     reader = load_cli_args().load_vendored(
-        "topontology_json_structure", Path(__file__).resolve().parent / "vendor/json_structure.py")
+        "topontology_json_structure", shipped("vendor/json_structure.py"))
     return reader.parse_json_or_toon(text)
 
 
@@ -1812,26 +1722,11 @@ def _require_profile(value):
     return value
 
 
-def _resolve_classification(option, tax_explicit):
-    """An explicit table or TaxOntOy's otl-relations.toon."""
+def _resolve_classification(option):
+    """An explicit table, or TaxOntOy's otl-relations.toon as the pinned copy under vendor/."""
     if option is not None:
         return Path(option)
-    return onto_path.marker_file("TaxOntOy", tax_explicit, anchor=Path(__file__))
-
-
-def _add_root_options(parser):
-    parser.add_argument(
-        "--onto-root", type=Path,
-        help="ONTO checkout (default: ONTO_ROOT, then a sibling or ancestor checkout)",
-    )
-    parser.add_argument(
-        "--taxontoy-root", type=Path,
-        help="TaxOntOy checkout (default: TAXONTOY_ROOT, then a sibling or ancestor checkout)",
-    )
-    parser.add_argument(
-        "--otl-root", type=Path,
-        help="OnTautoLogy checkout (default: OTL_ROOT, then a sibling or ancestor checkout)",
-    )
+    return shipped("vendor/otl-relations.toon")
 
 
 _PROFILE_HELP = (
@@ -2723,7 +2618,6 @@ def series_main(argv):
     parser = argparse.ArgumentParser(prog=f"{TOOL_NAME} series", description="Compare an ordered list of graph snapshots.")
     parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
-    _add_root_options(parser)
     parser.add_argument("--snapshot", action="append", default=[], metavar="LABEL=PATH",
                         help="one snapshot; repeat in time order")
     parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
@@ -2739,7 +2633,7 @@ def series_main(argv):
     if args.cycle_limit < 0:
         raise ValueError("--cycle-limit must be >= 0")
     profile = _require_profile(args.profile)
-    classification = _resolve_classification(args.classification, args.taxontoy_root)
+    classification = _resolve_classification(args.classification)
     table, classes, classification_record = _load_classification(classification, profile)
     directions = _direction_map(table)
     snapshots = []
@@ -2801,7 +2695,6 @@ def impact_main(argv):
     )
     parser.add_argument("--lock", action="append", default=[], metavar="REPOSITORY=PATH",
                         help="vendor-lock/1 owned by REPOSITORY")
-    _add_root_options(parser)
     _add_format_options(parser)
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
@@ -2914,7 +2807,6 @@ def deps_main(argv):
     parser.add_argument("--import-map", type=Path, help="import-map/1 JSON")
     parser.add_argument("--source", action="append", default=[], metavar="REPO=PATH",
                         help="local source directory for one repo")
-    _add_root_options(parser)
     _add_format_options(parser)
     parser.add_argument("-o", "--output", type=Path,help="write here instead of stdout")
     args = parser.parse_args(argv)
@@ -3011,7 +2903,6 @@ def excluded_main(argv):
     parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
     parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
-    _add_root_options(parser)
     parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
                         help="nodes-edges reads a graph JSON; vendor-lock reads a vendor-lock/1 file; "
                              "aoi-siblings reads SIBLINGS from a Python file; "
@@ -3026,7 +2917,7 @@ def excluded_main(argv):
         raise ValueError("--cycle-limit must be >= 0")
     graph_path = _require_path(args.graph, "graph path")
     profile = _require_profile(args.profile)
-    classification = _resolve_classification(args.classification, args.taxontoy_root)
+    classification = _resolve_classification(args.classification)
     table, classes, classification_record = _load_classification(classification, profile)
     graph = _load_graph(graph_path, args.graph_format)
     body = excluded_impact(graph, classes, table, profile, cycle_limit=args.cycle_limit)
@@ -3061,7 +2952,6 @@ def properties_main(argv):
     parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
     parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
-    _add_root_options(parser)
     parser.add_argument("--graph-format", choices=_GRAPH_FORMATS, default="nodes-edges",
                         help="nodes-edges reads a graph JSON; vendor-lock reads a vendor-lock/1 file; "
                              "aoi-siblings reads SIBLINGS from a Python file; "
@@ -3086,7 +2976,7 @@ def properties_main(argv):
         raise ValueError("use only one of --baseline and --baseline-report")
     graph_path = _require_path(args.graph, "graph path")
     profile = _require_profile(args.profile)
-    classification = _resolve_classification(args.classification, args.taxontoy_root)
+    classification = _resolve_classification(args.classification)
     table, classes, classification_record = _load_classification(classification, profile)
     graph = _load_graph(graph_path, args.graph_format)
     rows = evaluate_properties(graph, classes, table)
@@ -3142,7 +3032,6 @@ def main(argv=None):
     parser.add_argument("graph", nargs="?", type=Path, help=_GRAPH_HELP)
     parser.add_argument("profile", nargs="?", help=_PROFILE_HELP)
     _add_classification_option(parser)
-    _add_root_options(parser)
     _add_format_options(parser, "json and canonical write the same sorted JSON document (default: json); "
                                 "text is a line summary; mermaid draws one class", mermaid=True)
     parser.add_argument("--cycle-limit", type=int, default=DEFAULT_CYCLE_LIMIT, metavar="N",
@@ -3174,7 +3063,7 @@ def main(argv=None):
         fmt = _resolve_format(args)
         args.graph = _require_path(args.graph, "graph path")
         args.profile = _require_profile(args.profile)
-        args.classification = _resolve_classification(args.classification, args.taxontoy_root)
+        args.classification = _resolve_classification(args.classification)
         boundary = _resolve_boundary(args.boundary)
         if args.cycle_limit < 0:
             raise ValueError("--cycle-limit must be >= 0")

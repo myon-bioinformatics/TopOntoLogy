@@ -3,7 +3,7 @@ import hashlib, json, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import _clear_roots, topontology
+import topontology
 from test_series import load_mutant
 from test_topontology import read_expected_json, ROOT, run_cli
 

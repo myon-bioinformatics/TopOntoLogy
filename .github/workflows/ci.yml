@@ -24,31 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/ONTO
-          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified
-          path: ONTO
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/OnTautoLogy
-          ref: main
-          path: OnTautoLogy
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/TaxOntOy
-          ref: bc3f6c1b847c4f5131493c89104220a01dd19d80 # marker required by test_paths (TaxOntOy#92: otl-relations.toon)
-          path: TaxOntOy
-          sparse-checkout: otl-relations.toon
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
+      # 📦 ONTO, OnTautoLogy and TaxOntOy's table are pinned copies under vendor/ (vendor.lock.json): nothing else is checked out.
       - name: Compare Python 3.15 and 3.12 results
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/compare-python-results@main
-        env:
-          ONTO_ROOT: ${{ github.workspace }}/ONTO
-          OTL_ROOT: ${{ github.workspace }}/OnTautoLogy
         with:
           candidate-versions: "3.12"
           case: >-
@@ -59,7 +37,7 @@ jobs:
         run: uv run --no-project --managed-python --python 3.12 -- python -B -S -m unittest discover -s tests -p test_onto_relocation.py -v
 
   test:
-    # 🔁 On schedule, test the commit follow-main produced (ONTO main + refreshed records), not the pre-sync main.
+    # 🔁 On schedule, test the commit follow-main produced (refreshed copies and records), not the pre-sync main.
     needs: [follow-main]
     if: ${{ !cancelled() && ((github.event_name != 'schedule' || needs.follow-main.outputs.result-commit-sha != '')) && github.event.schedule != '51 0-19,21-23 * * *' }}
     outputs:
@@ -71,35 +49,21 @@ jobs:
         python: ['3.x']
     env:
       UV_PYTHON_PREFERENCE: only-managed
-      ONTO_ROOT: ${{ github.workspace }}/ONTO
-      TAXONTOY_ROOT: ${{ github.workspace }}/TaxOntOy
-      OTL_ROOT: ${{ github.workspace }}/OnTautoLogy
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || github.sha }}
           persist-credentials: false
-      # Merged ONTO revision: graph API and internal checkout wiring are verified together.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/ONTO
-          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified
-          path: ONTO
-          persist-credentials: false
-          fetch-depth: 1
+      # 🧬 Test input only: the owner's source that topontology._separator_key mirrors (test_excluded). The product reads
+      # nothing here; its providers and table are the pinned copies under vendor/.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/TaxOntOy
           ref: main
           path: TaxOntOy
-          persist-credentials: false
-          fetch-depth: 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: myon-bioinformatics/OnTautoLogy
-          ref: main
-          path: OnTautoLogy
+          sparse-checkout: taxontoy.py
+          sparse-checkout-cone-mode: false
           persist-credentials: false
           fetch-depth: 1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -107,7 +71,7 @@ jobs:
           version: latest
           python-version: ${{ matrix.python == '3.x' && '3' || matrix.python }}
       # 🐺 Err-o-RoadRunner's sentinel watches the suite, 🎭 NagoyAction gates its observation and PythDRagoras judges
-      # each condition (ONTO: graph, SakAnalytics: proportions). Own sources follow main; ONTO above stays the pinned test input.
+      # each condition (ONTO: graph, SakAnalytics: proportions). Own sources follow main.
       - name: Fetch the sentinel and its gate providers
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main
         with:
@@ -133,7 +97,7 @@ jobs:
           observation: reports/sentinel
           scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}
           artifact: sentinel-py${{ matrix.python }}
-      - name: Inference finds the checkouts with no env vars
+      - name: The CLI needs no env vars
         run: uv run --no-project python -S scripts/ci_checks.py inference
       - name: Regenerated output matches the committed files
         run: uv run --no-project python -S scripts/ci_checks.py regenerate

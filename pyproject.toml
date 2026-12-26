@@ -23,4 +23,13 @@ py-modules = ["topontology"]
 packages = ["topolib"]
 
 [tool.setuptools.package-data]
-topolib = ["checkout-roots.json", "ONTO-LICENSE", "DRAgoWing-LICENSE"]
+topolib = ["DRAgoWing-LICENSE"]
+
+# 📦 An installed distribution (olnm's pinned route) finds the pinned provider copies and the default table under
+# share/topontology/ (topolib.shipped); a checkout reads them in place.
+[tool.setuptools.data-files]
+"share/topontology/vendor" = ["vendor/CCCC-LICENSE", "vendor/Ironmate-LICENSE", "vendor/ONTO-LICENSE", "vendor/OnTautoLogy-LICENSE", "vendor/PythDRagoras-LICENSE", "vendor/TaxOntOy-LICENSE", "vendor/cacherecycle.py", "vendor/cli_args-LICENSE", "vendor/cli_args.py", "vendor/gh_identity-LICENSE", "vendor/gh_identity.py", "vendor/json_structure.py", "vendor/onto.py", "vendor/otl-relations.toon", "vendor/xprobe-LICENSE", "vendor/xprobe.py"]
+"share/topontology/vendor/ontolib" = ["vendor/ontolib/__init__.py", "vendor/ontolib/graph_algorithms.py"]
+"share/topontology/vendor/pythlib" = ["vendor/pythlib/__init__.py", "vendor/pythlib/conditions.py"]
+"share/topontology/vendor/tautolib" = ["vendor/tautolib/__init__.py", "vendor/tautolib/ontautology_graphs.py"]
+"share/topontology/vendor/toon_format" = ["vendor/toon_format/LICENSE", "vendor/toon_format/__init__.py", "vendor/toon_format/_api.py", "vendor/toon_format/_decoder.py", "vendor/toon_format/_encoder.py", "vendor/toon_format/_errors.py", "vendor/toon_format/_text.py"]
