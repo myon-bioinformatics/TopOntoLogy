@@ -5,6 +5,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import statistics
 import sys
 from collections import Counter, defaultdict, deque
@@ -15,6 +16,21 @@ from pathlib import Path
 from topolib import onto_path
 
 
+# A root named by an option or the environment is a claim to check, even for --help; only the default search may come up empty.
+_ROOT_GIVEN = any(spec["env"] in os.environ or any(arg.split("=")[0] == spec["flag"] for arg in sys.argv[1:]) for spec in onto_path.ROOTS.values())
+
+
+def _help_only(error, count):
+    """ℹ️ --help reads no graph, so a sibling checkout the default search did not find must not hide it: COUNT stand-ins that raise ERROR if ever called."""
+    if not {"-h", "--help"} & set(sys.argv[1:]) or _ROOT_GIVEN:
+        return None
+
+    def missing(*_args, **_kwargs):
+        raise error
+
+    return (missing,) * count
+
+
 def _load_graph_api():
     """Import ONTO's graph helpers. A missing name is one line on the CLI."""
     try:
@@ -22,6 +38,8 @@ def _load_graph_api():
         from ontolib.graph_algorithms import dag_longest_paths, degree_counts, relation_cycles, topological_order, weakly_connected_components
         onto_path.verify_origin(onto_path.RESOLVED["ONTO"], ("onto", "ontolib.graph_algorithms"), onto_path.ONTO_ENV)
     except (ImportError, onto_path.RootError) as error:
+        if stand_ins := _help_only(error, 6):
+            return stand_ins
         if __name__ == "__main__":
             print(error, file=sys.stderr)
             raise SystemExit(1) from None
@@ -45,6 +63,8 @@ def _boot():
     try:
         onto_path.bind(Path(__file__), explicit, names=onto_path.import_roots())
     except onto_path.RootError as error:
+        if stand_ins := _help_only(error, 6):
+            return stand_ins
         if __name__ == "__main__":
             print(error, file=sys.stderr)
             raise SystemExit(1) from None
@@ -69,6 +89,8 @@ def _load_otl_api():
             transitivity_witness,
         )
     except ImportError as error:
+        if stand_ins := _help_only(error, 7):
+            return stand_ins
         if __name__ == "__main__":
             print(error, file=sys.stderr)
             raise SystemExit(1) from None

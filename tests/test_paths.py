@@ -257,6 +257,35 @@ class CliResolutionTests(unittest.TestCase):
             self.assertIn("ONTO_ROOT", str(raised.exception))
             self.assertIn(str(Path(tmp).resolve()), str(raised.exception))
 
+    def test_help_needs_no_sibling_checkout_and_a_real_run_still_does(self):
+        """ℹ️ An installed copy with no ONTO beside it (olnm's pinned route) still explains itself; reading a graph still fails."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copy(ROOT / "topontology.py", directory)
+            shutil.copytree(ROOT / "topolib", Path(directory) / "topolib")
+            env = {k: v for k, v in os.environ.items() if not k.endswith("_ROOT") and k != "PYTHONPATH"}
+            console = "import sys, topontology; sys.exit(topontology.main())"
+
+            def run(*argv, script=True):
+                launch = [sys.executable, "topontology.py"] if script else [sys.executable, "-c", console]
+                return subprocess.run([*launch, *argv], cwd=directory, env=env, capture_output=True, text=True, timeout=60)
+
+            beside = subprocess.run([sys.executable, str(ROOT / "topontology.py"), "--help"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(beside.returncode, 0, beside.stderr)
+            for script in (True, False):          # python topontology.py, and the installed console script
+                shown = run("--help", script=script)
+                self.assertEqual((shown.returncode, shown.stdout), (0, beside.stdout), shown.stderr)
+                for command in ("series", "properties", "excluded", "deps", "impact"):
+                    with self.subTest(command=command, script=script):
+                        shown = run(command, "-h", script=script)
+                        self.assertEqual(shown.returncode, 0, shown.stderr)
+                        self.assertIn(f"{command}", shown.stdout)
+                refused = run("graph.json", script=script)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("ONTO", refused.stderr)
+                self.assertEqual(refused.stdout, "")
+
     def test_commands_with_an_explicit_table_do_not_need_taxontoy(self):
         with tempfile.TemporaryDirectory() as tmp:
             bad = Path(tmp) / "not-a-checkout"
