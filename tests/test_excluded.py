@@ -443,10 +443,6 @@ class ExcludedMutationTests(unittest.TestCase):
         self.assertEqual(changed["acyclicity_flags"], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _function_body(path, name):
     """The statements of one top-level function without its docstring, as an AST dump (no import, no execution)."""
     tree = ast.parse(Path(path).read_text(encoding="utf-8"))
@@ -467,3 +463,6 @@ class SeparatorKeyFollowsTaxOntOyTests(unittest.TestCase):
         self.assertEqual(_function_body(ROOT / "topontology.py", "_separator_key"),
                          _function_body(owner, "_separator_key"))
 
+
+if __name__ == "__main__":
+    unittest.main()
