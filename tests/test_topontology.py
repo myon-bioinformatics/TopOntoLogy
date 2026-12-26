@@ -609,6 +609,33 @@ class NodeIdTests(unittest.TestCase):
             self.assertIn('["str-one"]', unchanged)
             self.assertNotIn("int:1", unchanged)
 
+    def test_mermaid_preserves_literal_ids_that_match_generated_terms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "table.json"
+            table.write_text(json.dumps({"demo": CONCEPTS}), encoding="utf-8")
+            graph = Path(tmp) / "graph.json"
+            for literals in ([], ["int:1"], ["int:1", "int:1:"]):
+                ids = [1, "1", *literals]
+                edges = [{"source": source, "kind": "narrower", "target": target}
+                         for source, target in zip(ids, ids[1:] + ids[:1])]
+                expected_labels = ["1", *literals, "int:1" + ":" * len(literals)]
+                expected_boxes = [f'  n{i}["{label}"]' for i, label in enumerate(expected_labels)]
+                expected_edges = [f'  n{i} -->|"narrower"| n{(i + 1) % len(ids)}'
+                                  for i in range(len(ids))]
+                for reverse in (False, True):
+                    with self.subTest(literals=literals, reverse=reverse):
+                        nodes = [{"id": node} for node in ids]
+                        graph.write_text(json.dumps({
+                            "nodes": nodes[::-1] if reverse else nodes,
+                            "edges": edges[::-1] if reverse else edges,
+                        }), encoding="utf-8")
+                        code, mermaid = run_main([
+                            str(graph), "demo", "--classification", str(table),
+                            "--format", "mermaid", "--class", "hierarchy"])
+                        self.assertEqual(code, 0, mermaid)
+                        self.assertEqual(mermaid.split("flowchart TD\n", 1)[1].splitlines(),
+                                         [*expected_boxes, *expected_edges, "```"])
+
     def test_node_labels_skip_unknown_shapes(self):
         labels = topontology._node_labels({
             "nodes": ["A", {"name": "no-id"}, 99, None, {"id": "B", "name": "Bee"}],
