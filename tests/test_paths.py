@@ -267,9 +267,10 @@ class CliResolutionTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.endswith("_ROOT") and k != "PYTHONPATH"}
             console = "import sys, topontology; sys.exit(topontology.main())"
 
-            def run(*argv, script=True):
+            def run(*argv, script=True, extra_env=None):
                 launch = [sys.executable, "topontology.py"] if script else [sys.executable, "-c", console]
-                return subprocess.run([*launch, *argv], cwd=directory, env=env, capture_output=True, text=True, timeout=60)
+                return subprocess.run([*launch, *argv], cwd=directory, env={**env, **(extra_env or {})},
+                                      capture_output=True, text=True, timeout=60)
 
             beside = subprocess.run([sys.executable, str(ROOT / "topontology.py"), "--help"], capture_output=True, text=True, timeout=60)
             self.assertEqual(beside.returncode, 0, beside.stderr)
@@ -285,6 +286,14 @@ class CliResolutionTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0)
                 self.assertIn("ONTO", refused.stderr)
                 self.assertEqual(refused.stdout, "")
+            # An empty variable is still an explicit root claim, not default discovery.
+            for name in (onto_path.ONTO_ENV, onto_path.OTL_ENV, onto_path.TAXONTOY_ENV):
+                with self.subTest(empty_root=name):
+                    refused = run("--help", extra_env={name: ""})
+                    self.assertEqual((refused.returncode, refused.stdout), (1, ""), refused.stderr)
+                    self.assertIn(onto_path.ONTO_ENV, refused.stderr)  # first missing module root
+                    self.assertEqual(refused.stderr.count("\n"), 1)
+                    self.assertNotIn("Traceback", refused.stderr)
         # The stand-ins exist only for --help with nothing named; if one were ever called it raises the original error.
         error = onto_path.RootError("ONTO が見つからない")
         with patch.object(sys, "argv", ["topontology", "--help"]), patch.object(topontology, "_ROOT_GIVEN", False):
@@ -355,6 +364,36 @@ class CliResolutionTests(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(err.count("\n"), 1)
         self.assertIn("onto", err)  # the marker alone: no onto.py beside it
+
+    def test_help_rejects_explicit_missing_otl_root(self):
+        # The no-checkout help exception must not turn a named bad root into success.
+        with tempfile.TemporaryDirectory(prefix="topology-移設-") as tmp:
+            missing = Path(tmp) / "missing-otl"
+            # Let existing adjacent checkouts supply the other roots. The OTL
+            # input must be the only explicit claim, not masked by ONTO_ROOT.
+            clean = {onto_path.ONTO_ENV: None, onto_path.TAXONTOY_ENV: None,
+                     onto_path.OTL_ENV: None, "PYTHONPATH": None}
+            commands = (("--help",), *((name, "-h") for name in ("series", "properties", "excluded", "deps", "impact")))
+            for command in commands:
+                self.assertEqual(run_cli(*command, env=clean)[0], 0)
+                for via in ("flag", "equals", "environment"):
+                    with self.subTest(command=command, via=via):
+                        args = command
+                        env = dict(clean)
+                        if via == "flag":
+                            args = (*command, "--otl-root", str(missing))
+                        elif via == "equals":
+                            args = (*command, f"--otl-root={missing}")
+                        else:
+                            env[onto_path.OTL_ENV] = str(missing)
+                        code, out, err = run_cli(*args, env=env)
+                        self.assertEqual(code, 1, err)
+                        self.assertEqual(out, "")
+                        self.assertIn(onto_path.OTL_ENV, err)
+                        self.assertIn(str(missing.resolve()), err)
+                        self.assertNotIn("Traceback", err)
+                        self.assertEqual(err.count("\n"), 1)
+            self.assertFalse(missing.exists())
 
     def test_import_error_reraises_off_the_cli(self):
         self.enterContext(patch.dict(sys.modules))
