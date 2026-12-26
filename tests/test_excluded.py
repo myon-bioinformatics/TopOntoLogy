@@ -2,7 +2,7 @@
 import ast, json, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots, topontology
+import topontology
 from test_series import load_mutant
 from test_topontology import read_expected_json, ROOT, run_cli
 
@@ -453,13 +453,13 @@ def _function_body(path, name):
 
 class SeparatorKeyFollowsTaxOntOyTests(unittest.TestCase):
     """🧬 TaxOntOy owns the relation-name fold (vocabulary); this file mirrors it so a report with an explicit
-    table still runs without a TaxOntOy checkout. The mirror may not drift from the owner's main."""
+    table needs nothing of TaxOntOy but the pinned table. The mirror may not drift from the owner's main."""
 
     def test_mirror_is_statement_for_statement_the_owner(self):
-        try:  # the same resolution the CLI uses for TaxOntOy's table (TAXONTOY_ROOT, then a checkout next to this one)
-            owner = topontology.onto_path.marker_file("TaxOntOy", None, anchor=ROOT / "topontology.py").parent / "taxontoy.py"
-        except topontology.onto_path.RootError:
-            self.skipTest("no TaxOntOy checkout (CI checks out its main)")
+        # The owner's source is not vendored (only its table is): CI places taxontoy.py of TaxOntOy main under TaxOntOy/.
+        owner = next((path for path in (ROOT / "TaxOntOy/taxontoy.py", ROOT.parent / "TaxOntOy/taxontoy.py") if path.is_file()), None)
+        if owner is None:
+            self.skipTest("no TaxOntOy/taxontoy.py beside this checkout (CI checks out its main)")
         self.assertEqual(_function_body(ROOT / "topontology.py", "_separator_key"),
                          _function_body(owner, "_separator_key"))
 

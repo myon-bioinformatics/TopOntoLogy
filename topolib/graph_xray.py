@@ -17,7 +17,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Dict, Iterable, List, Set, Tuple
 
-from topolib import load_cli_args, onto_path
+from topolib import load_cli_args, pinned, shipped
 
 
 def _edge_pairs(edges):
@@ -147,11 +147,8 @@ def detect_graph_shadows(
 
 
 def graph_class():
-    root = onto_path.resolve_root("ONTO", anchor=Path(__file__).resolve().parents[1])
-    onto_path.install_root(root)
-    from onto import Graph
-    onto_path.verify_origin(root, ("onto",), onto_path.ONTO_ENV)
-    return Graph
+    """ONTO's typed graph, from the pinned copy under vendor/."""
+    return pinned("onto", "Graph")[0]
 
 
 def exact_snapshot(edges, sources, directed, graph_type, *, max_depth=None):
@@ -217,9 +214,7 @@ class ReachabilityCache:
         self._cache = None
         if directory is not None:
             self._mode = "persistent"
-            root = Path(__file__).resolve().parents[1]
-            self._cccc = load_cli_args().load_vendored("topontology_cacherecycle",
-                                                        root / "vendor/cacherecycle.py")
+            self._cccc = load_cli_args().load_vendored("topontology_cacherecycle", shipped("vendor/cacherecycle.py"))
             self._cache = self._cccc.BinaryCache(directory, max_bytes=max_bytes)
         elif memory_entries:
             self._mode = "memory"

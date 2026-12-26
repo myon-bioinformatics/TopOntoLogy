@@ -15,22 +15,20 @@
 
 ![TaxOntOy の関係分類表と OnTautoLogy のグラフを組み合わせ、分類ごとに閉路・連結成分・到達可能性などを調べ、JSON・テキスト・Mermaid 図に出力する流れ](docs/assets/repository-concept.jpg)
 
-グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.toon`（TOON） を使います。ONTO と OnTautoLogy はプログラムが `sys.path` の先頭に足すので、`PYTHONPATH` は要りません。Python 3.12 以降の標準ライブラリだけを使います。📜 分類表は TOON でも JSON でもよく、Ironmate の `parse_json_or_toon`（`vendor/json_structure.py`、TOON コーデックは `vendor/toon_format/`、どちらも `vendor.lock.json` で固定）で読みます。
+グラフとプロファイルを引数で渡します。分類表を省くと TaxOntOy の `otl-relations.toon`（TOON） を使います。ONTO・OnTautoLogy・分類表は `vendor/` に置いた固定の写し（`vendor.lock.json`）を使うので、隣の checkout も `PYTHONPATH` も環境変数も要りません。Python 3.12 以降の標準ライブラリだけを使います。📜 分類表は TOON でも JSON でもよく、Ironmate の `parse_json_or_toon`（`vendor/json_structure.py`、TOON コーデックは `vendor/toon_format/`、どちらも `vendor.lock.json` で固定）で読みます。
 
-ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `onto.Graph` と `ontolib.graph_algorithms` の次数・弱連結成分・DAG最長経路・循環証跡・トポロジカル順序を利用し、`ontolib.knowledgegraph` は描画に利用します。元の辺行の重複と数値・文字列のIDを保つ射影だけを担当し、独自の次数・成分探索・深度計算は持ちません。`topolib/onto_path.py` は既存 checkout を接続する内部処理で、公開の提供 API には含めません。既存コピーの来歴は `vendor.lock.json` に記録し、TopOntoLogy 固有の探索先は `topolib/checkout-roots.json` に記載します。解決の順は次です。
+ONTO の提供機能は `onto.py` の CLI と `ontolib/` の Python API です。TopOntoLogy は `onto.Graph` と `ontolib.graph_algorithms` の次数・弱連結成分・DAG最長経路・循環証跡・トポロジカル順序を利用します。元の辺行の重複と数値・文字列のIDを保つ射影だけを担当し、独自の次数・成分探索・深度計算は持ちません。
 
-1. 明示の `--onto-root` / `--taxontoy-root` / `--otl-root`
-2. 環境変数 `ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`
-3. 推定。TopOntoLogy の隣の `../ONTO` と `../TaxOntOy` と `../OnTautoLogy` を先に見ます。親リポジトリの子や孫として入っているときは、アンカーから上へ辿り、マーカー（`ontolib/knowledgegraph.py`、`otl-relations.toon`、`tautolib/ontautology_graphs.py`）のある checkout を探します
+📦 提供元はすべて固定の写しです。`vendor/onto.py` と `vendor/ontolib/graph_algorithms.py`（ONTO）、`vendor/tautolib/ontautology_graphs.py`（OnTautoLogy）、それが使う `vendor/pythlib/conditions.py`（PythDRagoras）・`vendor/gh_identity.py`・`vendor/xprobe.py`、既定の分類表 `vendor/otl-relations.toon`（TaxOntOy）。出典のコミットと同一性は `vendor.lock.json` に記録し、follow-main で各 main に追従します。
 
-空の明示引数は環境変数へ落としません。マーカーが無いディレクトリは使いません。見つからないときは、設定する環境変数の名前を書いた日本語の一行で終わり、終了コードは 1 です。`ontolib.knowledgegraph` の出どころが解決した ONTO でなければ、黙って別のコピーは使いません。OnTautoLogy は ONTO と同じく起動時に必要です。`tautolib/ontautology_graphs.py` が無いときは `--help` でもその一行で止まり、`OTL_ROOT=` を渡すよう知らせます。`tautolib.ontautology_graphs` の出どころが解決した checkout でなければ使いません。TaxOntOy を探すのは、分類表を省略して既定の `otl-relations.toon` を使うときだけです。分類表を `--classification` で渡したとき、および `impact`、`deps`、`--help` では TaxOntOy は探しません。
+起動時に `vendor/` を `sys.path` の先頭へ足し、読み込んだモジュールの出どころが `vendor/` でなければ使いません（`topolib.pinned`）。隣の checkout を探す仕組み（`--onto-root` / `--taxontoy-root` / `--otl-root`、`ONTO_ROOT` / `TAXONTOY_ROOT` / `OTL_ROOT`、`topolib/onto_path.py`）は廃止しました。固定 SHA でインストールした `topontology` は、写しと分類表を `share/topontology/` から読み、単体で動きます（`topolib.shipped`）。
 
 ```sh
 python -S topontology.py audit.json audit
 python -S topontology.py audit.json audit --format text
 python -S topontology.py before.json concepts --compare after.json
 python -S topontology.py audit.json concepts --format mermaid --class hierarchy
-python -S topontology.py audit.json audit --classification ../TaxOntOy/otl-relations.toon
+python -S topontology.py audit.json audit --classification my-relations.toon
 ```
 
 位置引数は `グラフ プロファイル` です。分類表は既定の表を使い、別の表は `--classification` で明示します。
@@ -173,141 +171,17 @@ Python API は `from topontology import summarize`、CLI は `topontology.py` �
 uv run --no-project python -S -m unittest discover -s tests -v
 ```
 
-通常 CI は最新の Python 3.x で native JUnit を生成する pytest の全テストを一度だけ実行します（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）。同じ実行で、子プロセスの CLI も含めて TopOntoLogy が所有する `topontology.py` と `topolib/` の文と枝を測り、実行 + 除外 + 未実行が全体と一致し、未実行が 0、除外が 0 であることを確認します。固定 vendor の `topolib/onto_path.py` の内部・分岐・各利用プロファイルの検査は ONTO の `tests/test_onto_path.py` に集約し、利用側では固定 vendor の同一性、ローカル設定、実 CLI・移設検査を維持します。ONTO は main の first-parent マージ `89e23ddadb47f04bb10318a2232f2be554c6651f`、TaxOntOy は main の first-parent マージ `b610500fa677ddb258be4ce0957fee0348706aa6`、OnTautoLogy は main の first-parent マージ `79cb14722e4bfb1343718cc492a256e090cbc110` を checkout します。環境変数を渡さない実行でも、隣の checkout を見つけて同じように動くことを確認します。pytest は依存にしていません。直下の `conftest.py` は pytest で動かすときだけ読み、`ONTO_ROOT` と `TAXONTOY_ROOT` と `OTL_ROOT` を同じ順で入れて出どころを確かめます。ツールの版は 0.9.0 です。
+通常 CI は最新の Python 3.x で native JUnit を生成する pytest の全テストを一度だけ実行します（✅ 3.12 は SHA 照合で確認済み ／ 🧪 実装とテストは最新の 3.x ／ ⭐ 推奨: 最新の 3.x）。同じ実行で、子プロセスの CLI も含めて TopOntoLogy が所有する `topontology.py` と `topolib/` の文と枝を測り、実行 + 除外 + 未実行が全体と一致し、未実行が 0、除外が 0 であることを確認します。提供元の写し（`vendor/`）は測定の対象外で、利用側では写しの同一性（`vendor.lock.json`）、実 CLI、移設・削除の検査を維持します。ONTO・TaxOntOy・OnTautoLogy の版は `vendor.lock.json` の各行（commit・blob・sha256）が示します。環境変数を渡さない実行でも同じように動くことを確認します。pytest は依存にしていません。直下の `conftest.py` は、生成物とテスト入力の `TaxOntOy/` を収集から外すだけです。ツールの版は 0.9.0 です。
 
-定期 follow-main は候補の追跡済みファイルを隔離した隣接 checkout で、
-既存のテスト選択と cli_args の pytest コマンドを使って一度だけ検証し、native JUnit を
-一時作業ディレクトリの外へ残します。候補のトップレベル試験ランナーは pytest であり、
-通常 CI の独立した `python -S` の実 CLI 推論検査とは区別します。手動の stdlib unittest は維持します。
-既存の子プロセスの `-S` 回帰検査は維持し、pytest は製品の依存にしません。
-通常 CI の JUnit はイベント SHA、候補の JUnit は親の `tested-commit-sha` が示す
-実際の候補 SHA として別に収集します。候補 SHA が不明な場合やセットアップで XML が
-生成できなかった場合は推測で通常 CI の証跡を代用せず、既存の失敗申し送りを使います。
-候補の隣に取る ONTO・TaxOntOy・OnTautoLogy の checkout は、remote の HEAD（`cli_args.ls_remote` で解決し、40 桁の小文字 16 進でなければ失敗）から、先頭の親だけをたどった直近 100 コミットの中で最も新しい merge commit を正確に取得します。HEAD が squash commit や bot の commit でも、それをそのまま固定には使いません。merge commit が見つからなければ、HEAD に代えず失敗します。宣言（選んだ merge commit とその commit ヘッダーの tree）と観測（取得した checkout の HEAD と HEAD の tree）を、固定した NagoyAction の提供元（`scripts/ci_checks.py` の `NAGOYA_PROVIDER`）の `checkout_scope_report` で照合します。照合結果は、HEAD と選んだ commit と飛ばした件数とともに、`checkout-scope` で始まる 1 行の JSON としてログに出し、候補の native JUnit に `checkout_scope` という 1 件の testcase としても加えます（全文は system-out）。一致しない場合と判定できない場合は、その testcase が失敗になり、テストを実行せずに失敗します。この失敗は `follow-main-failure-identity` の既存の収集にそのまま流れます。照合は同一性だけで、出どころの真正性、作業ツリーの清浄さ、テストの成功は示しません。
-
-GitHub Actions では同じログと JUnit に `run_id` と `run_attempt` を文字列で記録します。
-固定した NagoyAction に同梱の `gh_identity.actions_environment_identity()` で実行情報を読み、
-照合範囲を `follow-main-check/<候補の HEAD>/run-<ID>/attempt-<回数>` とします。
-依存の取得前後で範囲が変わった場合や、実行情報が欠けている場合・不正な場合は、セットアップで停止します。
-ローカルで実行情報がない場合は `follow-main-check/<候補の HEAD>` のままです。
-
-## 時点の並び
-
-`series` は、同じ分類表でグラフの並びを隣同士で比べます。各時点は `--snapshot ラベル=パス` で、順番どおりに繰り返します。分類表を省くと TaxOntOy の `otl-relations.toon` です。`--classification` で別の表を渡せます。ラベルは不透明な文字列です（OnTautoLogy の main のコミット SHA を想定していますが、ネットワークでは取りに行きません）。
-
-```sh
-python -S topontology.py series concepts \
-  --snapshot aaaaaaaa=before.json --snapshot bbbbbbbb=after.json
-```
-
-隣り合う組ごとに、グラフ全体の独立閉路 E−V+C と弱連結成分の差分、分類ごとの差分（既存の比較と同じ右引く左）、その差分を説明する追加辺と削除辺（source、relation、target を並べたもの）を返します。ラベルの重複、または時点が 2 つ未満のときは、トレースバックではなく 1 行のエラーで終了コード 1 です。
-
-同じ出力に、系列全体でのノードの出入りが入ります。ノードは、その時点の辺の端点に現れたときいる。`nodes` の各項目は次です。
-
-- `first_seen` は、最初にいた時点のラベル
-- `last_seen` は、最後にいた時点のラベル
-- `disappeared` は、最後の時点にいないときの、最後にいた時点の次のラベル。最後までいるときは null。途中で消えて戻ったあとも最後にいるなら null で、途中の離脱は `leaves` に残します
-- `enters` は、不在から存在への回数。系列の前は不在とみなすので、最初の出現も 1
-- `leaves` は、存在から不在への回数
-- `churn` は `enters` と `leaves` の和
-- `classes` は、そのノードに触れた辺の関係が属するクラス。分類表に無い関係は入れません。名前順です
-
-`repeated_churn` は churn が 2 以上のノードです。一度現れて最後まで残るノード（churn が 1）は含めません。並びは churn の降順で、同じときはノード ID の `(型名, 文字列化した値)` の昇順です。
-
-`--graph-format vendor-lock` を付けると、時点のパスは `vendor-lock/1` です。`tests/fixtures/aoi-history/` は、公開されている Aoi の `vendor.lock.json` の履歴です。そのパスを変更したコミットは 15 件で、blob も 15 個、すべて違います。グラフが読む `repository`、`source`、`destination` が変わるのはそのうち 7 件です。残りの 8 件は `commit` や `sha256` だけの差で、このツールの辺は変わりません。main `320126983a992e30730350c5e9b0e4051c0d33d4` の blob `644535e13ddbe5639bd6d0f93e2c4ba97d1d208e` は、最後にファイルを変えた `d059324dd9d83a30b20bd4f675105fb2799e7c89` と同じで、グラフは `44a0a39a14e49ea938a3c83c8dbe4b3fba9e4143` から変わっていません。fixture には、その 7 時点についてグラフが読む項目だけを残してあります。出自は `provenance.json` です。フルクローンはしていません。
-
-この 7 時点では、`vendor/markdown.py` は最初から最後まで残り、churn は 1 です。`vendor/web_ui.py` と `vendor/web-ui-LICENSE` は途中で現れ、`014afdc6063b8db17135731b24c624e19d3c410f` で消えます。上流の ID は `b4d91f117729396c9443a7f86f587ec46f6347f7` で `myon-bioinformatics/web-ui` から `myon-bioinformatics/PySaiyanWeBoo` へ替わるので、古い上流ノードはそこで消え、新しい上流ノードはそこで現れ、ファイルを外した時点で消えます。どのノードも enters は 1 で、一度消えたノードが戻った例はありません。churn が 2 の 6 ノードが `repeated_churn` で、ID の順に並びます。
-
-## 除外した関係を戻したときの構造
-
-`excluded` は、分類表の `excluded` に並ぶ関係をクラスへ戻した場合と、除外したままの場合を比べます。差分は `compare_graphs` で、右（除外したまま）から左（戻したとき）を引きます。見るのは弱連結成分、独立閉路、深さ、有向閉路です。
-
-```sh
-python -S topontology.py excluded audit.json audit
-```
-
-クラスごとの比較は、そのプロファイルの除外関係をすべてそのクラスへ入れたときです。関係ごとの比較は、一つの関係だけを一つのクラスへ入れたときです。除外すると独立閉路が減る、または有向閉路が消えるとき `removed_cycles` です。有向閉路が消えるときは `removed_directed_cycle` も真です。弱連結成分が増えるときは `split_components` で、除外していた関係が成分をつないでいたことを示します。
-
-`exclusion_passes_acyclicity` は、クラスが `properties.classes` で `acyclic` を宣言していて、関係を戻すと有向閉路があり、除外すると無いときだけ真です。`acyclicity_flags` はその関係とクラスの組です。`_`、`-`、空白、途中の大文字を区切りとして畳むと分類済みの関係と同じになる名前は `alias_of` に残します。`depends_on` は `dependsOn` の別名候補です。別名だからといって、その関係だけを戻したときに有向閉路ができるとは限りません。
-
-TaxOntOy のピン `b610500fa677ddb258be4ce0957fee0348706aa6` の `otl-relations.json`（`taxontoy-relations/3`）では、audit の除外が 18（`belongsTo`、`blocks`、`depends_on`、`targets` など）、concepts の除外が 6 です。除外の各要素は `relation`・`kind`・`since`・`reason` を持つオブジェクトです。同じピンの `coverage.json` では、`dependsOn` は 13 辺で非循環、`depends_on` も 13 辺で、向きも含めて同じ端点の組であり、区切りの別名でもあります。`depends_on` だけを dependency へ戻すと辺が 13 本増えて独立閉路も 13 増えますが、有向閉路は増えず、非循環の宣言は戻す前も戻したあとも通ります。`exclusion_passes_acyclicity` は `depends_on` については偽です。`blocks` も 13 辺で、`dependsOn` の逆向きの組です。dependency は `acyclic` を宣言しているので、`blocks` をそのクラスへ戻すと各組が有向の 2 閉路になり、除外したままなら非循環の検査を通ります。フラグが立つのは `blocks` と dependency の組です。`build/audit.json` 自体は公開ツリーに無いので、この帰結は公開された被覆報告と端点集合の定義から出しています。
-
-`--format text` と json で、`--json` は `--format json` の省略、`--format canonical` は json と同じバイト列です。出自にはグラフと分類表のパス、sha256、プロファイル、ツールの版が入ります。`schema` の無い表には除外リストが無く、差分は 0 です。
-
-## vendor-lock/1
-
-`--graph-format vendor-lock` は、`schema` が `vendor-lock/1` の JSON をグラフとして読みます。読む項目は次だけです。
-
-- `schema`。`vendor-lock/1` 以外はエラー
-- `files`。配列でないときはエラー
-- 各要素の `destination`（空でなければこちら）または `path`。ローカル側のノード ID
-- 各要素の `repository` と `source`。上流のノード ID。両方あるときは `repository:source`、`repository` だけならその文字列、`source` だけならその文字列
-
-辺はローカルから上流へ向き、relation は `vendorsFrom` です。`commit`、`ref`、`sha256`、`blob_sha` は読みません。出力のノードと辺は ID で並べます。`tests/fixtures/vendor-lock.json` は合成した例です。
-
-## vendor-lock の影響範囲
-
-`impact` は、複数の `vendor-lock/1` をリポジトリごとに読み、`vendorsFrom` を上流から下流へ辿ります。各ロックは `--lock リポジトリ=パス` です。
-
-ロックを持つリポジトリのコピーは `リポジトリ:destination` です。別のロックが `repository:source` でそのファイルを指すと、ホップがつながります。上流の各 `リポジトリ:ファイル` について、到達する下流リポジトリの数、そこまでの最短ホップ、その先へファイルを渡している子リポジトリ（中継）を返します。数の多い順、同じなら ID の順です。同じ入力は同じバイト列です。
-
-一つのコピーが辿れる根がちょうど一つで、閉路が無いとき、`policy` の `single-canonical-source` は holds です。中継があっても根が一つなら holds のまま、中継は `relays` に出します。根が二つ、または閉路があるコピーは violations です。
-
-到達の距離は `collections.deque`、閉路の有無は `graphlib.TopologicalSorter` です。ONTO の `ontolib/knowledgegraph.py` には、この逆向きの到達を返す関数はまだありません。
-
-```sh
-python -S topontology.py impact \
-  --lock myon-bioinformatics/Aoi=vendor.lock.json \
-  --lock myon-bioinformatics/QueRyu=queryu/vendor.lock.json
-```
-
-出力は `--format text` または json です。`--json` は `--format json` の省略で、`--format canonical` は json と同じバイト列です。出自には各ロックのパスと sha256、ツールの版が入ります。
-
-`tests/fixtures/aoi-locks/` は、Aoi の `320126983a992e30730350c5e9b0e4051c0d33d4` にある vendor.lock.json から、グラフが使う `repository`、`source`、`destination` だけを写したものです。子リポジトリの名前は同じコミットの `child-heads.json` です。出自は `provenance.json` にあります。この写しでは `fleet_check.py` が 6 リポジトリへ届き、いちばん広く届きます。
-
-## 宣言した依存と、実際の import
-
-`deps` は、Aoi の `aoi.py` が持つ `SIBLINGS`（宣言）と、渡したローカルのソースディレクトリにある Python の import（実際）を比べます。ファイルは `ast` で読むだけで、実行しません。パスは引数だけで、ネットワークにも clone にも行きません。
-
-```sh
-python -S topontology.py deps \
-  --declared aoi.py \
-  --import-map import-map.json \
-  --source dragowing=./dragowing \
-  --source queryu=./queryu
-```
-
-宣言の辺は、子の名前から `SIBLINGS` のパス文字列へ向きます。`queryu` と `queryu/core` は別の辺です。`.` はランチャーのルートで、リポジトリ名の既定は `aoi` です。対応表の `root` で変えられます。
-
-import のモジュール名は、次の順でパスへ対応します。
-
-- 相対 import（`.` で始まるもの）は対応させません
-- `import-map/1` の `modules`。キーはモジュール名か、そのドット区切りの接頭辞で、いちばん長いものが先です。値は `SIBLINGS` のパスです
-- 宣言表のうち、スラッシュが無く `.` でもないパス。`pythdragoras` は `import pythdragoras` に対応します。`pythdragoras/core` や `queryu/ask` のように中のファイル名がパスと違うものは、対応表に書きます
-
-対応しなかった import は `unmapped` に、モジュール名とファイルと行を残します。捨てません。標準ライブラリも、自分のパッケージも、ここに残ります。
-
-走査したリポジトリごとに、パスの集合で三つに分けます。両方にあるものが `matching`、宣言だけで import が無いものが `declared_but_unused`、import だけで宣言が無いものが `used_but_undeclared` です。ソースを渡していない子は `not_scanned` で、未使用とは呼びません。並びはリポジトリ名、パス、ファイル、行で固定です。
-
-出自には、宣言ファイルと対応表と、各ソースディレクトリのパス、読んだ `.py` の相対パスと sha256、ツールの版が入ります。`--format text` と json で、`--json` は `--format json` の省略、`--format canonical` は json と同じバイト列です。
-
-読める代入は、ファイルの直下の `SIBLINGS = {...}` と `SIBLINGS["名前"] = (...)` だけです。`+=`、`|=`、`update`、`append`、`del`、および `if` や関数の中の代入は、実行せず `ValueError` にします。読み取りはそのまま見送ります。
-
-同じ読み取りはグラフの形式でも使えます。`--graph-format aoi-siblings` は Python ファイルの `SIBLINGS` を `declares` の辺にします。`--graph-format py-imports` は `py-imports/1` のマニフェスト（`declared`、任意の `import_map`、`sources`）を読み、パスはそのファイルの場所から相対です。解決したパスがマニフェストのディレクトリの外に出るときはエラーです。ソースディレクトリ内のシンボリックリンクが、そのディレクトリの外のファイルを指すときもエラーで、中身は読みません。辺の relation は `imports` と `unmapped` です。分類表にその relation があれば、いつもの指標で測れます。
-
-`tests/fixtures/siblings/` は、次のコミットからバイトを写したものです。出自は `provenance.json` です。
-
-- Aoi `320126983a992e30730350c5e9b0e4051c0d33d4` の `aoi.py`
-- DRAgoWing `4dbfb902e07c83555346497762c77f5c6e656a2b` の `conftest.py` と `tests/test_forms.py`
-- QueRyu `2cba00797e0a564489c4dcc98859051cad678519` の `conftest.py`
-
-この範囲では、DRAgoWing は `pythdragoras/core`（`propositions`）と `queryu/ask`（`ask`）が宣言と一致し、`pythdragoras` 自体の import は無く、`aoi` と `aoi_paths` は宣言に無い `.` です。QueRyu は `blueprobe` が一致し、`blueprobe/npb` はこのファイルには無く、`ask` は QueRyu 自身の `queryu/ask` で宣言には入っていません。`blueprobe`・`nagoyaction`・`pythdragoras`・`sakanalytics` はソースを渡していないので `not_scanned` です。
-
-ONTO `89e23ddadb47f04bb10318a2232f2be554c6651f` の `knowledgegraph.py` は、閉路とトポロジカル順と Mermaid だけで、辺集合の差は返しません。差の計算はこのツールの中に置いてあります。
+定期 follow-main は、写しを各提供元の main へ更新した候補の追跡済みファイルだけを一時ディレクトリへ複製し、
+既存のテスト選択と cli_args の pytest コマンドで一度だけ検証して、native JUnit を一時作業ディレクトリの外へ残します。
+提供元はすべて候補の `vendor/` に入っているので、候補の隣には何も取得しません（依存の checkout を選んで照合する仕組みは廃止）。
+通常 CI の JUnit はイベント SHA、候補の JUnit は親の `tested-commit-sha` が示す実際の候補 SHA として別に収集します。
+候補 SHA が不明な場合やセットアップで XML が生成できなかった場合は、推測で通常 CI の証跡を代用せず、既存の失敗申し送りを使います。
 
 ### グラフ X-ray の到達可能性比較
 
-既存の ONTO checkout を使う再現実験（標準ライブラリのみ、既存の CCCC vendor を再利用）:
+ONTO の固定の写しを使う再現実験（標準ライブラリのみ、既存の CCCC vendor を再利用）:
 
 ```sh
 python -S -B scripts/graph_xray_experiment.py --steps 6 12 64 --repeats 7

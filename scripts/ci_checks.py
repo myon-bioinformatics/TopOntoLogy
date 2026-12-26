@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import argparse, difflib, hashlib, importlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, difflib, hashlib, json, os, shutil, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,21 +12,6 @@ from topolib import load_cli_args
 
 cli_args = load_cli_args()
 expected_json = cli_args.load_vendored("topontology_expected_json", ROOT / "scripts/expected_json.py")
-GITHUB = "https://github.com/"
-OWNER = "myon-bioinformatics"
-DEPENDENCIES = ("ONTO", "TaxOntOy", "OnTautoLogy")
-# First-parent commits searched, from main's tip. Single-parent commits are not inferred to be releases.
-HISTORY = 100
-# TaxOntOy #92 is a verified squash-merged public release, also pinned by CI parity.
-# Its TOON original is required; older two-parent merges contain only the retired JSON.
-REVIEWED_SQUASH_RELEASES = {"TaxOntOy": "bc3f6c1b847c4f5131493c89104220a01dd19d80"}
-# One pinned sparse checkout provides checkout_scope_report and its locked gh_identity observer.
-NAGOYA_PROVIDER = {
-    "commit": "fcb802d2bb90502cfe9b8451315893f478a76822",
-    "tree": "9a571e79c0820db7555a401c74010ad4f3fcc038",
-    "paths": ("/nagoyaction.py", "/nagoyalib/__init__.py", "/nagoyalib/role_tests.py", "/nagoyalib/parallel.py",
-              "/vendor/gh_identity.py"),
-}
 
 
 def _compare_output(committed: Path, actual: bytes, *, golden: dict[str, bytes]) -> None:
@@ -47,7 +32,7 @@ def _compare_output(committed: Path, actual: bytes, *, golden: dict[str, bytes])
 
 
 def cmd_inference(root: Path) -> int:
-    """Verify sibling checkout inference through the isolated stdlib CLI."""
+    """Verify that the isolated stdlib CLI needs no environment: the pinned copies and table under vendor/ are enough."""
     clean_env = os.environ.copy()
     for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH"):
         clean_env.pop(key, None)
@@ -56,8 +41,8 @@ def cmd_inference(root: Path) -> int:
         "tests/fixtures/graph.json", "concepts", "--format", "canonical",
     ]), cwd=root, env=clean_env)
     report = json.loads(res.stdout.decode("utf-8"))
-    table = (root / "TaxOntOy/otl-relations.toon").read_bytes()
-    assert report["provenance"]["classification"]["path"].endswith("TaxOntOy/otl-relations.toon")
+    table = (root / "vendor/otl-relations.toon").read_bytes()
+    assert report["provenance"]["classification"]["path"].endswith("vendor/otl-relations.toon")
     assert report["provenance"]["classification"]["sha256"] == hashlib.sha256(table).hexdigest()
     assert report["provenance"]["profile"] == "concepts"
     assert report["classes"]["hierarchy"]["independent_cycles"] == 1
@@ -120,8 +105,8 @@ def cmd_regenerate(root: Path) -> int:
 
 
 def cmd_taxontoy_table(root: Path) -> int:
-    """Verify classification using the sibling TaxOntOy table and negative profile rejection."""
-    table_path = root / "TaxOntOy/otl-relations.toon"
+    """Verify classification using TaxOntOy's pinned table (vendor.lock.json) and negative profile rejection."""
+    table_path = root / "vendor/otl-relations.toon"
     res = cli_args.run_command_bytes(cli_args.Command([
         sys.executable, "-S", str(root / "topontology.py"),
         "tests/fixtures/graph.json", "concepts", "--classification", str(table_path), "--format", "canonical",
@@ -164,7 +149,7 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         coveragerc = tmp_dir / "coveragerc.ini"
-        coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nomit = */topolib/onto_path.py,*/topolib/relation_mermaid.py\nparallel = true\nrelative_files = true\n", encoding="utf-8")
+        coveragerc.write_text("[run]\nbranch = true\nsource = topontology,topolib\nomit = */topolib/relation_mermaid.py\nparallel = true\nrelative_files = true\n", encoding="utf-8")
         env = os.environ.copy()
         env["COVERAGE_PROCESS_START"] = str(coveragerc)
         # Combine only this execution's data (never a leftover .coverage.*).
@@ -209,143 +194,6 @@ def cmd_coverage(root: Path, junitxml: Path) -> int:
     return 0
 
 
-def _git(cwd: Path, *args: str) -> str:
-    """Run one checked Git command and return its stripped text output."""
-    return cli_args.run_command_bytes(cli_args.Command(("git", *args)), cwd=cwd).stdout.decode("utf-8").strip()
-
-
-def _fetch(checkout: Path, name: str, commit: str, depth: int, paths: tuple[str, ...] = ()) -> None:
-    """Fetch one commit with its shallow, blob-less history; a nonempty paths selects a sparse checkout."""
-    checkout.mkdir(parents=True)
-    _git(checkout, "init", "-q")
-    _git(checkout, "remote", "add", "origin", f"{GITHUB}{OWNER}/{name}")
-    if paths:
-        _git(checkout, "sparse-checkout", "set", "--no-cone", "--", *paths)
-    _git(checkout, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--no-recurse-submodules", f"--depth={depth}",
-         "--filter=blob:none", "origin", commit)
-
-
-def _remote_head(name: str) -> str:
-    """The full lowercase SHA-1 of a dependency's remote HEAD, through the shared cli_args.ls_remote."""
-    tip = cli_args.ls_remote(f"{OWNER}/{name}")
-    if tip is None:
-        raise ValueError("no unique remote HEAD: " + name)
-    if tip == "0" * 40 or re.fullmatch(r"[0-9a-f]{40}", tip) is None:
-        raise ValueError("remote HEAD is not a full lowercase SHA-1: " + name)
-    return tip
-
-
-def _first_parent_merge(checkout: Path, name: str, tip: str) -> tuple[str, int]:
-    """The newest merge commit on the first-parent history of tip, and how many newer commits were passed over.
-
-    A single-parent tip is never inferred to be a PR release. Only an exact reviewed squash release may qualify.
-    """
-    rows = [line.split() for line in _git(checkout, "rev-list", "--first-parent", "--parents",
-                                          f"--max-count={HISTORY}", tip).splitlines()]
-    for skipped, row in enumerate(rows):
-        if len(row) > 2 or row[0] == REVIEWED_SQUASH_RELEASES.get(name):
-            return row[0], skipped
-    raise ValueError(f"no first-parent merge commit within {HISTORY} commits of {name} HEAD {tip}")
-
-
-def _checkout_identity(checkout: Path, name: str, ghi) -> dict[str, str]:
-    identity = ghi.checkout_tree_identity(checkout)
-    return {"id": name, **{key: identity[key] for key in ("repository", "commit_sha", "root_tree_sha")}}
-
-
-def _provider_identity(checkout: Path) -> dict[str, str]:
-    """Verify the provider independently before executing its code."""
-    name = "NagoyAction"
-    return {"id": name, "repository": _git(checkout, "config", "--get", "remote.origin.url").removeprefix(GITHUB),
-            "commit_sha": _git(checkout, "rev-parse", "HEAD"), "root_tree_sha": _git(checkout, "rev-parse", "HEAD^{tree}")}
-
-
-def _declared_identity(checkout: Path, name: str, commit: str) -> dict[str, str]:
-    """Declare the selected commit, with the tree read from its raw commit header."""
-    header = _git(checkout, "cat-file", "commit", commit).split("\n", 1)[0]
-    return {"id": name, "repository": f"{OWNER}/{name}", "commit_sha": commit, "root_tree_sha": header.removeprefix("tree ")}
-
-
-def _candidate_scope(root: Path, ghi) -> tuple[str, dict[str, str]]:
-    """Keep local checks commit-scoped. Actions metadata describes the attempt, never the candidate SHA."""
-    scope = "follow-main-check/" + _git(root, "rev-parse", "HEAD")
-    if (os.environ.get("GITHUB_ACTIONS") != "true" and "GITHUB_RUN_ID" not in os.environ
-            and "GITHUB_RUN_ATTEMPT" not in os.environ):
-        return scope, {}
-    identity = ghi.actions_environment_identity()
-    run, attempt = identity["run_id"], identity["run_attempt"]
-    if not run or not attempt:
-        raise ValueError("missing or invalid GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT")
-    return f"{scope}/run-{run}/attempt-{attempt}", {"run_id": run, "run_attempt": attempt}
-
-
-def _record_checkout_scope(root: Path, parent: Path) -> dict:
-    """Fetch the dependency checkouts beside the candidate and reconcile their actual commit and tree identities.
-
-    Each dependency is pinned to the newest first-parent merge or exact reviewed squash release of its remote HEAD, resolved before the exact
-    fetch so a later main move is not mixed in. The pinned NagoyAction provider supplies checkout_scope_report.
-    Equality of identities only: not authenticity, worktree cleanliness or native test success.
-    Returns the report with, per dependency, the tip and the number of newer commits passed over.
-    """
-    provider = parent / "providers/NagoyAction"
-    _fetch(provider, "NagoyAction", NAGOYA_PROVIDER["commit"], 1, NAGOYA_PROVIDER["paths"])
-    _git(provider, "checkout", "-q", "--detach", NAGOYA_PROVIDER["commit"])
-    declared = [{"id": "NagoyAction", "repository": f"{OWNER}/NagoyAction",
-                 "commit_sha": NAGOYA_PROVIDER["commit"], "root_tree_sha": NAGOYA_PROVIDER["tree"]}]
-    observed = [_provider_identity(provider)]
-    if observed != declared:
-        raise RuntimeError("NagoyAction provider differs from its pin")
-    ghi = cli_args.load_vendored("topontology_gh_identity", provider / "vendor/gh_identity.py")
-    expected_scope, _ = _candidate_scope(root, ghi)
-    selection = []
-    for name in DEPENDENCIES:
-        tip = _remote_head(name)
-        checkout = parent / name
-        _fetch(checkout, name, tip, HISTORY + 1)
-        merge, skipped = _first_parent_merge(checkout, name, tip)
-        _git(checkout, "checkout", "-q", "--detach", merge)
-        selection.append({"id": name, "tip": tip, "selected": merge, "skipped_first_parent": skipped})
-        declared.append(_declared_identity(checkout, name, merge))
-        observed.append(_checkout_identity(checkout, name, ghi))
-    sys.path.insert(0, str(provider))
-    try:
-        report_for = importlib.import_module("nagoyalib.role_tests").checkout_scope_report
-    finally:
-        sys.path.remove(str(provider))
-    observed_scope, attempt = _candidate_scope(root, ghi)
-    report = report_for(declared, observed, expected_scope=expected_scope, observed_scope=observed_scope)
-    return {"report": report, "selection": selection, **attempt}
-
-
-def _attach_checkout_scope(junitxml: Path, evidence: dict, *, create: bool) -> None:
-    """Add the reconciliation to the candidate's native JUnit as one testcase, so a mismatch is a failure identity.
-
-    The full evidence stays in the testcase's system-out of the preserved raw report. create starts a report when the
-    gate stopped the candidate tests; otherwise an existing report is extended and a missing one stays missing.
-    """
-    report = evidence["report"]
-    case = ET.Element("testcase", classname="topontology.follow_main", name="checkout_scope", time="0")
-    unmatched = sorted(name for name, verdict in report["verdicts"].items() if verdict is not True)
-    if report["gate"] != "passed":
-        ET.SubElement(case, "failure", message="checkout scope gate " + report["gate"] + ": " + ", ".join(unmatched))
-    ET.SubElement(case, "system-out").text = json.dumps(evidence, sort_keys=True, separators=(",", ":"))
-    if os.path.lexists(junitxml):
-        tree = ET.parse(junitxml)
-    elif create:
-        suite = ET.Element("testsuites", name="topontology follow-main")
-        ET.SubElement(suite, "testsuite", name="checkout scope", tests="0", failures="0", errors="0", skipped="0")
-        tree = ET.ElementTree(suite)
-    else:
-        return
-    suite = tree.getroot().find("testsuite")
-    if tree.getroot().tag != "testsuites" or suite is None:
-        raise ValueError("unexpected candidate JUnit structure")
-    suite.append(case)
-    for key, counted in (("tests", True), ("failures", report["gate"] != "passed")):
-        suite.set(key, str(int(suite.get(key, "0")) + counted))
-    tree.write(junitxml, encoding="utf-8", xml_declaration=True)
-
-
 def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
     """Check candidate bytes once and preserve native JUnit outside the temporary layout."""
     junitxml = (root / junitxml).absolute()
@@ -357,7 +205,8 @@ def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
         candidate = parent / "TopOntoLogy"
         candidate.mkdir()
         # Copy working-tree bytes (including pending vendor updates), not HEAD.
-        # Do not copy unrelated local files, symlinks or actual sibling checkouts.
+        # Do not copy unrelated local files or symlinks. The providers are tracked copies under vendor/, so the
+        # candidate is complete by itself: nothing is fetched or checked out beside it.
         for raw in tracked.stdout.split(b"\0"):
             if not raw:
                 continue
@@ -368,30 +217,22 @@ def cmd_follow_main_check(root: Path, junitxml: Path) -> int:
             target = candidate / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        evidence = _record_checkout_scope(root, parent)
-        print("checkout-scope " + json.dumps(evidence, sort_keys=True, separators=(",", ":")), flush=True)
-        if evidence["report"]["gate"] != "passed":
-            _attach_checkout_scope(junitxml, evidence, create=True)
-            raise SystemExit("candidate checkout scope " + evidence["report"]["gate"])
         env = os.environ.copy()
         for key in ("ONTO_ROOT", "TAXONTOY_ROOT", "OTL_ROOT", "PYTHONPATH",
                     "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
             env.pop(key, None)
         env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-        try:
-            cli_args.run_command(_native_test_command(candidate, junitxml),
-                                 cwd=candidate, env=env, capture=False, check=True)
-        finally:  # Failed candidate tests keep their native report, with the reconciliation beside them.
-            _attach_checkout_scope(junitxml, evidence, create=False)
+        cli_args.run_command(_native_test_command(candidate, junitxml),
+                             cwd=candidate, env=env, capture=False, check=True)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("inference", help="Verify sibling checkout inference without env vars.")
+    sub.add_parser("inference", help="Verify the stdlib CLI without env vars.")
     sub.add_parser("regenerate", help="Re-run CLI cases and fail when tests/expected outputs drift.")
-    sub.add_parser("taxontoy-table", help="Verify TaxOntOy table classification and unknown-profile rejection.")
+    sub.add_parser("taxontoy-table", help="Verify the pinned TaxOntOy table classification and unknown-profile rejection.")
     coverage = sub.add_parser("coverage", help="Collect JUnit and branch/statement coverage in one pytest run.")
     coverage.add_argument("--junitxml", required=True, type=Path)
     follow = sub.add_parser("follow-main-check", help="Check the isolated candidate once and write native JUnit.")

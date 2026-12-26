@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import _clear_roots
 import topontology
 from test_series import load_mutant
 from test_topontology import ROOT, run_cli
@@ -319,39 +318,35 @@ class PropertiesRoleTests(unittest.TestCase):
             self.assertEqual(str(raised.exception), "unknown profile: properties")
 
 
-class OtlImportTests(unittest.TestCase):
-    def test_missing_names_are_one_line_on_the_cli_and_reraise_off_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            package = root / "tautolib"
-            package.mkdir()
-            (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "ontautology_graphs.py").write_text("", encoding="utf-8")
-            code, out, err = run_cli(
-                "tests/fixtures/graph.json", "demo", "--classification", "tests/fixtures/classes.json",
-                "--otl-root", str(root),
-            )
-            self.assertEqual(code, 1)
-            self.assertEqual(out, "")
-            self.assertNotIn("Traceback", err)
-            self.assertEqual(err.count("\n"), 1)
-            self.assertIn("collapse_reciprocal", err)
-            code, out, err = run_cli("--otl-root")
-            self.assertEqual(code, 1)
-            self.assertIn("OTL_ROOT", err)
-            self.assertNotIn("Traceback", err)
+class PinnedProviderTests(unittest.TestCase):
+    def test_providers_come_from_the_pinned_copies_and_nowhere_else(self):
+        """📦 ONTO and OnTautoLogy are the files under vendor/ (vendor.lock.json); a module of that name from elsewhere is refused."""
         import sys
         import types
-        saved = sys.modules.get("tautolib.ontautology_graphs")
-        sys.modules["tautolib.ontautology_graphs"] = types.ModuleType("tautolib.ontautology_graphs")
-        try:
-            with self.assertRaises(ImportError):
-                topontology._load_otl_api()
-        finally:
-            if saved is None:
-                sys.modules.pop("tautolib.ontautology_graphs", None)
-            else:
-                sys.modules["tautolib.ontautology_graphs"] = saved
+        from unittest.mock import patch
+
+        from topolib import pinned, shipped
+
+        vendor = (ROOT / "vendor").resolve()
+        for module in ("onto", "ontolib.graph_algorithms", "tautolib.ontautology_graphs", "pythlib.conditions", "gh_identity"):
+            with self.subTest(module=module):
+                self.assertTrue(Path(sys.modules[module].__file__).resolve().is_relative_to(vendor))
+        self.assertIs(pinned("tautolib.ontautology_graphs", "collapse_reciprocal")[0], topontology.collapse_reciprocal)
+        self.assertIs(pinned("onto", "Graph")[0], topontology.Graph)
+        with tempfile.TemporaryDirectory() as tmp:
+            foreign = types.ModuleType("tautolib.ontautology_graphs")
+            foreign.__file__ = str(Path(tmp) / "tautolib/ontautology_graphs.py")
+            with patch.dict(sys.modules, {"tautolib.ontautology_graphs": foreign}):
+                with self.assertRaisesRegex(ImportError, "写しではない"):
+                    pinned("tautolib.ontautology_graphs", "collapse_reciprocal")
+            with patch.object(sys, "path", [tmp, *sys.path]):   # vendor/ is put back in front
+                self.assertIs(pinned("onto", "Graph")[0], topontology.Graph)
+                self.assertEqual(sys.path[0], str(vendor))
+        with self.assertRaises(AttributeError):
+            pinned("onto", "no_such_name")
+        # A checkout reads its files in place; an installed copy reads them under PREFIX/share/topontology.
+        self.assertEqual(shipped("vendor/otl-relations.toon"), ROOT / "vendor/otl-relations.toon")
+        self.assertEqual(shipped("no/such/file"), Path(sys.prefix) / "share/topontology/no/such/file")
 
 
 if __name__ == "__main__":

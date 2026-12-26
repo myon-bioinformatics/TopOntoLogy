@@ -2,7 +2,6 @@
 import math, random, unittest
 from itertools import combinations, permutations
 
-import _clear_roots
 import topontology  # resolves the canonical ONTO checkout for isolated test execution
 from onto import Graph
 from ontolib import graph_algorithms as ga

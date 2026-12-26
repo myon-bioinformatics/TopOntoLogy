@@ -2,7 +2,7 @@
 import json, statistics, tempfile, unittest
 from pathlib import Path
 
-import _clear_roots, topontology
+import topontology
 from test_topontology import read_expected_json, ROOT, run_cli
 
 STAR = {"to": "star"}

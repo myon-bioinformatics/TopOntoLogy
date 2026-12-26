@@ -19,10 +19,19 @@ class VendorLock(unittest.TestCase):
             "vendor/cli_args-LICENSE": ("myon-bioinformatics/cli_args", "LICENSE"),
             "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cccc.py"),
             "vendor/CCCC-LICENSE": ("myon-bioinformatics/CaChereCyCle", "LICENSE"),
-            "tests/xprobe.py": ("myon-bioinformatics/xprobe", "xprobe.py"),
-            "tests/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
-            "topolib/onto_path.py": ("myon-bioinformatics/ONTO", "ontolib/onto_path.py"),
-            "topolib/ONTO-LICENSE": ("myon-bioinformatics/ONTO", "LICENSE"),
+            "vendor/xprobe.py": ("myon-bioinformatics/xprobe", "xprobe.py"),
+            "vendor/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
+            "vendor/onto.py": ("myon-bioinformatics/ONTO", "onto.py"),
+            "vendor/ontolib/graph_algorithms.py": ("myon-bioinformatics/ONTO", "ontolib/graph_algorithms.py"),
+            "vendor/ONTO-LICENSE": ("myon-bioinformatics/ONTO", "LICENSE"),
+            "vendor/tautolib/ontautology_graphs.py": ("myon-bioinformatics/OnTautoLogy", "tautolib/ontautology_graphs.py"),
+            "vendor/OnTautoLogy-LICENSE": ("myon-bioinformatics/OnTautoLogy", "LICENSE"),
+            "vendor/pythlib/conditions.py": ("myon-bioinformatics/PythDRagoras", "pythlib/conditions.py"),
+            "vendor/PythDRagoras-LICENSE": ("myon-bioinformatics/PythDRagoras", "LICENSE"),
+            "vendor/gh_identity.py": ("myon-bioinformatics/gh_identity", "gh_identity.py"),
+            "vendor/gh_identity-LICENSE": ("myon-bioinformatics/gh_identity", "LICENSE"),
+            "vendor/otl-relations.toon": ("myon-bioinformatics/TaxOntOy", "otl-relations.toon"),
+            "vendor/TaxOntOy-LICENSE": ("myon-bioinformatics/TaxOntOy", "LICENSE"),
             "topolib/relation_mermaid.py": ("myon-bioinformatics/DRAgoWing", "dragolib/relation_mermaid.py"),
             "topolib/DRAgoWing-LICENSE": ("myon-bioinformatics/DRAgoWing", "LICENSE"),
             "formal/lean-toolchain": (fleet.PARENT, "tests/fixtures/lean/lean-toolchain"),
@@ -45,8 +54,8 @@ class ScriptsDescribeThemselves(unittest.TestCase):
 
     def test_no_top_level_vendor_package_imports(self):
         # 📦 vendored modules load by path under a repo-unique name (cli_args README: Loading a vendored copy)
-        # CI checks out ONTO / TaxOntOy / OnTautoLogy under the workspace (ci.yml); they are not this repo's sources
-        self.assertEqual(fleet.check_no_vendor_package_imports(ROOT, skip=('ONTO', 'TaxOntOy', 'OnTautoLogy')), [])
+        # CI places TaxOntOy's taxontoy.py under the workspace as a test input (ci.yml); it is not this repo's source
+        self.assertEqual(fleet.check_no_vendor_package_imports(ROOT, skip=('TaxOntOy',)), [])
 
 
 class SharedJUnitHandoffTests(unittest.TestCase):
@@ -139,14 +148,18 @@ class SharedJUnitHandoffTests(unittest.TestCase):
 
 
 class ParityDependencyTests(unittest.TestCase):
-    def test_parity_uses_pinned_onto_and_declarative_ci_scripts(self):
+    def test_parity_runs_on_the_pinned_copies_and_declarative_ci_scripts(self):
         workflow = fleet.workflow_job(ROOT, "python-result-parity")
-        self.assertIn("repository: myon-bioinformatics/ONTO\n          ref: a2cfc00c23fa3a7fc5096888774487cecd3fe27c # ONTO #98 merged and verified\n          path: ONTO", workflow)
-        self.assertIn("repository: myon-bioinformatics/OnTautoLogy\n          ref: main\n          path: OnTautoLogy", workflow)
         self.assertIn("compare-python-results@main", workflow)
-        self.assertIn("repository: myon-bioinformatics/TaxOntOy", workflow)
-        self.assertIn("sparse-checkout: otl-relations.toon", workflow)
         self.assertIn("uv run --no-project --managed-python --python 3.12 -- python -B -S -m unittest discover -s tests -p test_onto_relocation.py -v", workflow)
+        # 📦 Providers are pinned copies under vendor/: no provider checkout, pin or root variable in any job.
+        whole = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for retired in ("repository: myon-bioinformatics/ONTO", "repository: myon-bioinformatics/OnTautoLogy", "ONTO_ROOT", "OTL_ROOT",
+                        "TAXONTOY_ROOT", "sparse-checkout: otl-relations.toon"):
+            self.assertNotIn(retired, whole)
+        # 🧬 The one remaining checkout is a test input: the owner's source that _separator_key mirrors.
+        self.assertEqual(whole.count("repository: myon-bioinformatics/"), 1)
+        self.assertIn("repository: myon-bioinformatics/TaxOntOy\n          ref: main\n          path: TaxOntOy\n          sparse-checkout: taxontoy.py\n", whole)
         ci_text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for subcommand in ("inference", "regenerate", "taxontoy-table", "coverage", "follow-main-check"):
             self.assertIn(f"scripts/ci_checks.py {subcommand}", ci_text)
@@ -186,7 +199,7 @@ class CoverageExecutionTests(unittest.TestCase):
                 if argv[3] == "run":
                     config = Path(kwargs["env"]["COVERAGE_PROCESS_START"]).read_text(encoding="utf-8")
                     self.assertIn("source = topontology,topolib\n", config)
-                    self.assertIn("omit = */topolib/onto_path.py,*/topolib/relation_mermaid.py\n", config)
+                    self.assertIn("omit = */topolib/relation_mermaid.py\n", config)
                     self.assertEqual(argv[6:],
                                      ("-m", "pytest", "-q", "--noconftest",
                                       "--junitxml=" + str(output), "tests/test_a.py", "tests/test_b.py", "-n", "auto"))
@@ -245,7 +258,7 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertNotIn(name, sys.modules)
 
     def test_retired_loader_alias_is_detected(self):
-        xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
+        xprobe = cli_args.load_vendored("topontology_xprobe", ROOT / "vendor/xprobe.py")
         options = {"names": ("runpy.run_path",),
                    "argument_patterns": ("cli_args.py", "*/cli_args.py", "*/xprobe.py"),
                    "resolve_imports": True}
@@ -258,7 +271,7 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertTrue(xprobe.python_call_references(mutant, **options))
 
     def test_retired_loader_mutation_plan_is_bound_to_live_source(self):
-        probe = cli_args.load_vendored("topontology_xprobe", ROOT / "tests/xprobe.py")
+        probe = cli_args.load_vendored("topontology_xprobe", ROOT / "vendor/xprobe.py")
         source = (ROOT / "scripts/ci_checks.py").read_text(encoding="utf-8")
         options = {"names": ("runpy.run_path",),
                    "argument_patterns": ("cli_args.py", "*/cli_args.py"),
@@ -313,15 +326,7 @@ class CanonicalCommandTests(unittest.TestCase):
             sentinel = neighbour / "uncommitted.txt"
             sentinel.write_text("keep", encoding="utf-8")
             calls = []
-            recorded = []
-            evidence = {"report": {"gate": "passed", "verdicts": {"ONTO": True}}, "selection": []}
-
-            def record(checked, parent_dir):
-                self.assertEqual(checked, root)
-                for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
-                    (parent_dir / name).mkdir()
-                recorded.append(parent_dir)
-                return evidence
+            candidates = []
 
             def run(command, **kwargs):
                 calls.append(command.argv)
@@ -332,8 +337,9 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertEqual(command.argv, (sys.executable, "-m", "pytest", "-q",
                                                  "--noconftest", "--junitxml=" + str(output),
                                                  "tests/test_candidate.py"))
-                for name in ("ONTO", "TaxOntOy", "OnTautoLogy"):
-                    self.assertTrue((candidate.parent / name).is_dir())
+                # 📦 The candidate is complete by itself: nothing is fetched or checked out beside it.
+                self.assertEqual([path.name for path in candidate.parent.iterdir()], ["TopOntoLogy"])
+                candidates.append(candidate)
                 self.assertNotIn("ONTO_ROOT", kwargs["env"])
                 self.assertNotIn("PYTEST_ADDOPTS", kwargs["env"])
                 self.assertEqual(kwargs["env"]["PYTEST_DISABLE_PLUGIN_AUTOLOAD"], "1")
@@ -342,20 +348,15 @@ class CanonicalCommandTests(unittest.TestCase):
 
             with patch.object(cli_args, "run_command_bytes",
                               return_value=SimpleNamespace(stdout=b"candidate.txt\0tests/test_candidate.py\0")), patch.object(
-                                  cli_args, "run_command", side_effect=run), patch.object(
-                                      ci_checks, "_record_checkout_scope", side_effect=record):
+                                  cli_args, "run_command", side_effect=run):
                 self.assertEqual(ci_checks.cmd_follow_main_check(root, output), 0)
                 with self.assertRaises(FileExistsError):
                     ci_checks.cmd_follow_main_check(root, output)
             self.assertEqual(len(calls), 1)
-            self.assertEqual(len(recorded), 1)
             suite, = ET.parse(output).getroot().iter("testsuite")
-            self.assertEqual((suite.get("tests"), suite.get("failures")), ("2", "0"))
-            scope = suite.findall("testcase")[-1]
-            self.assertEqual(scope.get("name"), "checkout_scope")
-            self.assertEqual(json.loads(scope.find("system-out").text), evidence)
+            self.assertEqual((suite.get("tests"), suite.get("failures")), ("1", "0"))   # the native report, unchanged
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep")
-            self.assertFalse(recorded[0].exists())
+            self.assertFalse(candidates[0].parent.exists())
 
     def test_candidate_native_junit_survives_failed_test_and_setup_failure_is_missing(self):
         import subprocess
@@ -377,12 +378,12 @@ class CanonicalCommandTests(unittest.TestCase):
             fixture = root / "tests/test_candidate.py"
             report = parent / "candidate.xml"
             suite_runs = []
-            setup_failed = False
+            listing = SimpleNamespace(stdout=b"tests/test_candidate.py\0")
 
-            def record(checked, parent_dir):
-                if setup_failed:
+            def tracked(command, **kwargs):
+                if listing is None:
                     raise subprocess.CalledProcessError(7, ("git",))
-                return {"report": {"gate": "passed", "verdicts": {}}, "selection": []}
+                return listing
 
             def run(command, **kwargs):
                 suite_runs.append(command.argv)
@@ -390,10 +391,8 @@ class CanonicalCommandTests(unittest.TestCase):
                 self.assertTrue(kwargs["check"])
                 return actual_run(command, **kwargs)
 
-            with patch.object(cli_args, "run_command_bytes",
-                              return_value=SimpleNamespace(stdout=b"tests/test_candidate.py\0")), patch.object(
-                                  cli_args, "run_command", side_effect=run), patch.object(
-                                      ci_checks, "_record_checkout_scope", side_effect=record):
+            with patch.object(cli_args, "run_command_bytes", side_effect=tracked), patch.object(
+                    cli_args, "run_command", side_effect=run):
                 for success in (True, False):
                     fixture.write_text("def test_observed():\n    assert " + str(success) + "\n",
                                        encoding="utf-8")
@@ -405,12 +404,11 @@ class CanonicalCommandTests(unittest.TestCase):
                         self.assertEqual(failed.exception.returncode, 1)
                     suite = ET.parse(report).getroot().find("testsuite")
                     cases = {case.attrib["name"]: case for case in suite.iter("testcase")}
-                    self.assertEqual(sorted(cases), ["checkout_scope", "test_observed"])
+                    self.assertEqual(sorted(cases), ["test_observed"])
                     self.assertEqual(cases["test_observed"].find("failure") is None, success)
-                    self.assertIsNone(cases["checkout_scope"].find("failure"))
-                    self.assertEqual((suite.get("tests"), suite.get("failures")), ("2", "0" if success else "1"))
+                    self.assertEqual((suite.get("tests"), suite.get("failures")), ("1", "0" if success else "1"))
                     report.unlink()
-                setup_failed = True
+                listing = None   # the tracked-file listing itself fails: no candidate, no report
                 with self.assertRaises(subprocess.CalledProcessError) as failed:
                     ci_checks.cmd_follow_main_check(root, report)
                 self.assertEqual(failed.exception.returncode, 7)
