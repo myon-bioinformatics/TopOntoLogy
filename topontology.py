@@ -2155,6 +2155,9 @@ def _churn_lines(body):
 def _separator_key(name):
     """Fold a relation name the way TaxOntOy detects a separator alias.
 
+    🧬 TaxOntOy owns this fold (vocabulary). This is its mirror, kept so that a report with an explicit table
+    runs without a TaxOntOy checkout; tests/test_excluded.py fails when the two bodies differ.
+
     '_' , '-' , and spaces break tokens. An interior capital starts a new token.
     Comparison is case-insensitive, so ``depends_on`` and ``dependsOn`` share a key.
     """

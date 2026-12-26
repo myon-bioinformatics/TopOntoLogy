@@ -1,5 +1,5 @@
 """Excluded-relation impact, including the depends_on alias and source mutants."""
-import json, tempfile, unittest
+import ast, json, tempfile, unittest
 from pathlib import Path
 
 import _clear_roots, topontology
@@ -445,3 +445,25 @@ class ExcludedMutationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _function_body(path, name):
+    """The statements of one top-level function without its docstring, as an AST dump (no import, no execution)."""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    (found,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+    body = found.body[1:] if ast.get_docstring(found) is not None else found.body
+    return ast.dump(ast.Module(body=body, type_ignores=[]))
+
+
+class SeparatorKeyFollowsTaxOntOyTests(unittest.TestCase):
+    """🧬 TaxOntOy owns the relation-name fold (vocabulary); this file mirrors it so a report with an explicit
+    table still runs without a TaxOntOy checkout. The mirror may not drift from the owner's main."""
+
+    def test_mirror_is_statement_for_statement_the_owner(self):
+        try:  # the same resolution the CLI uses for TaxOntOy's table (TAXONTOY_ROOT, then a checkout next to this one)
+            owner = topontology.onto_path.marker_file("TaxOntOy", None, anchor=ROOT / "topontology.py").parent / "taxontoy.py"
+        except topontology.onto_path.RootError:
+            self.skipTest("no TaxOntOy checkout (CI checks out its main)")
+        self.assertEqual(_function_body(ROOT / "topontology.py", "_separator_key"),
+                         _function_body(owner, "_separator_key"))
+
