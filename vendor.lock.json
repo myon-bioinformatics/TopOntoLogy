@@ -3,7 +3,7 @@
   "files": [
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
-      "ref": "f0801646d044e7379750f989be89435ff5c47eb3",
+      "ref": "main",
       "commit": "f0801646d044e7379750f989be89435ff5c47eb3",
       "source": "tools/fleet_check.py",
       "destination": "vendor/fleet_check.py",
@@ -31,16 +31,16 @@
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "0e7e5e542ab19151d30de47b046f28e849bad679",
+      "commit": "437eb2b0adde7644576a7a07ff03236a19ca8ad1",
       "source": "ontolib/onto_path.py",
       "destination": "topolib/onto_path.py",
-      "blob_sha": "151bf2d7f09bdb04e25aeaedbaab81ff298d8d5b",
-      "sha256": "f953168fa3f08eef6ca99a2e2989a94e8fec4c3a94529acad67b916b8ee79d93"
+      "blob_sha": "800fd6f94369e3bf2ae0b42ecab1fe067dc70fe5",
+      "sha256": "1de30be7cb7b8b8c0b73bb02d4acdc498ea7bf762c689d0f0e2f7b38d854e635"
     },
     {
       "repository": "myon-bioinformatics/ONTO",
       "ref": "main",
-      "commit": "31cd5e22d8b43bb5428a94ddcc4d3d59f7f5ed63",
+      "commit": "437eb2b0adde7644576a7a07ff03236a19ca8ad1",
       "source": "LICENSE",
       "destination": "topolib/ONTO-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -49,16 +49,16 @@
     {
       "repository": "myon-bioinformatics/xprobe",
       "ref": "main",
-      "commit": "571b6ec74663ea345c51a9269bccc96ef6ada5fe",
+      "commit": "8f0e3475eec05dd76114b4aa9dccd3c7f3e3aa1d",
       "source": "xprobe.py",
       "destination": "tests/xprobe.py",
-      "blob_sha": "247b191fadc9a3fc3265db1b49f405501b541592",
-      "sha256": "33b8df8728aa31c0753e5e2dd76cb3cd68c855b78d4c2a641e1a3ee6877d9921"
+      "blob_sha": "2019c12fbe7307de25231d3e34b44c95a6e7c484",
+      "sha256": "4ceb71fc000bdfd209cdc9c3ba1632f3ad93d966fd747f392ba7813f3604edf3"
     },
     {
       "repository": "myon-bioinformatics/xprobe",
       "ref": "main",
-      "commit": "571b6ec74663ea345c51a9269bccc96ef6ada5fe",
+      "commit": "8f0e3475eec05dd76114b4aa9dccd3c7f3e3aa1d",
       "source": "LICENSE",
       "destination": "tests/xprobe-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
@@ -103,16 +103,16 @@
     {
       "repository": "myon-bioinformatics/Ironmate",
       "ref": "main",
-      "commit": "7968d0f9d28784c3a8f53e25d65b7feace98fe51",
+      "commit": "adc476ae112b38d20594184f9a9b8b2888019e22",
       "source": "ironlib/json_structure.py",
       "destination": "vendor/json_structure.py",
-      "blob_sha": "1e52e3857da537623f4b675a3762c0d1730f32af",
-      "sha256": "949fe85f6498fdae2330f4fe469f54b312d9c1d6aa4122f1389a287553d535ba"
+      "blob_sha": "669dfc9d782fed2dbf0119c5bea3a762361200ac",
+      "sha256": "4beb494a9915c6514aa55bf02a636d57801e077b004e00e3a29d07f651b1efcf"
     },
     {
       "repository": "myon-bioinformatics/Ironmate",
       "ref": "main",
-      "commit": "7968d0f9d28784c3a8f53e25d65b7feace98fe51",
+      "commit": "adc476ae112b38d20594184f9a9b8b2888019e22",
       "source": "LICENSE",
       "destination": "vendor/Ironmate-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",

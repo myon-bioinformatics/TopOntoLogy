@@ -180,7 +180,7 @@ def install_root(root):
 
 
 def verify_origin(root, modules, env_name):
-    """import 済みモジュールが ``root`` のものか確かめる。"""
+    """import 済みの Python ソースが ``root`` の正規モジュール名に対応するか確かめる。"""
     root = Path(root).resolve()
     problems = []
     for name in modules:
@@ -188,8 +188,8 @@ def verify_origin(root, modules, env_name):
         if module is None:
             module = __import__(name, fromlist=("__name__",))
         origin = getattr(module, "__file__", None)
-        expected_parent = root.joinpath(*name.split(".")[:-1])
-        if origin is None or Path(origin).resolve().parent != expected_parent:
+        expected_file = root.joinpath(*name.split(".")).with_suffix(".py")
+        if origin is None or Path(origin).resolve() != expected_file:
             shown = origin if origin is not None else "(なし)"
             problems.append(f"{name}={shown}")
     if problems:
