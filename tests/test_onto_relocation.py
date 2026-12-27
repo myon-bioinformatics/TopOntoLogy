@@ -53,6 +53,33 @@ class ProviderRelocationTests(unittest.TestCase):
                                     with self.assertRaisesRegex(ImportError, module):
                                         topolib.pinned(module, "marker")
 
+    def test_pinned_rejects_missing_or_invalid_origin(self):
+        from types import ModuleType
+        from unittest.mock import patch
+        import topolib
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(sys, "path", sys.path.copy()):
+            root = Path(directory).resolve()
+            (root / "vendor").mkdir()
+            with patch.object(topolib, "_ROOT", root):
+                for module in ("onto", "ontolib.graph_algorithms", "tautolib.ontautology_graphs"):
+                    expected = (root / "vendor").joinpath(*module.split(".")).with_suffix(".py")
+                    expected.parent.mkdir(parents=True, exist_ok=True)
+                    expected.write_text("marker = 42\n", encoding="utf-8")
+                    for origin in (None, 17, ..., expected):
+                        with self.subTest(module=module, origin=origin):
+                            loaded = ModuleType(module)
+                            loaded.marker = 42
+                            if origin is not ...:
+                                loaded.__file__ = origin
+                            with patch.dict(sys.modules, {module: loaded}):
+                                if origin == expected:
+                                    self.assertEqual(topolib.pinned(module, "marker"), (42,))
+                                else:
+                                    with self.assertRaisesRegex(ImportError, module):
+                                        topolib.pinned(module, "marker")
+                                self.assertIs(sys.modules[module], loaded)
+
     def test_cli_runs_on_its_pinned_copies_and_ignores_checkouts_beside_it(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
