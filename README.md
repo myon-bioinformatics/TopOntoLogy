@@ -41,7 +41,7 @@ python -S topontology.py audit.json audit --classification my-relations.toon
 - 代表的な閉路（既定は最大 5 件、`--cycle-limit` で変更）。検出は ONTO の `relation_cycles`
 - 次数の要約（入・出・合計の最大と、始点・終点の数）
 - 弱連結成分の個数と大きさ
-- 最長の有向路の長さ。ONTO の `topological_order`（`graphlib.TopologicalSorter`）が閉路を見つけた分類では `depth` は null で、`order_cycle` にその閉路を残します
+- 最長の有向路の長さ（辺の数）。ONTO の `topological_order`（`graphlib.TopologicalSorter`）が閉路を見つけた分類では `depth` は null で、`order_cycle` にその閉路を残します
 - 独立閉路 `independent_cycles`。辺数を E、端点の数を V、弱連結成分の数を C として E − V + C。有向閉路がなくても、無向にしたときに近道があると 1 以上になります。同梱の hierarchy は A→B、B→C、A→C で、有向閉路はなく深さは 2、独立閉路は 1 です
 
 分類表にない辺の数も返します。`schema` の無い表では、類似関係の往復も閉路として数えます。`/1`、`/2`、`/3` で `direction` が `mutual` または `undirected` の往復は、数える前に畳みます。階層の循環を調べるときは hierarchy 欄を使います。
