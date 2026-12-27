@@ -27,7 +27,7 @@ def pinned(module, *names):
         sys.path.insert(0, str(vendor))
     loaded = importlib.import_module(module)
     origin = Path(loaded.__file__).resolve()
-    if not origin.is_relative_to(vendor):
+    if origin != vendor.joinpath(*module.split(".")).with_suffix(".py"):
         raise ImportError(f"{module} は {vendor} の写しではない: {origin}")
     return tuple(getattr(loaded, name) for name in names)
 
