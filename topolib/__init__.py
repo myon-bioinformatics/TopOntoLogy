@@ -1,6 +1,7 @@
 """Sub-feature modules for TopOntoLogy."""
 
 import importlib
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -26,7 +27,10 @@ def pinned(module, *names):
     if sys.path[:1] != [str(vendor)]:
         sys.path.insert(0, str(vendor))
     loaded = importlib.import_module(module)
-    origin = Path(loaded.__file__).resolve()
+    origin = getattr(loaded, "__file__", None)
+    if not isinstance(origin, (str, os.PathLike)):
+        raise ImportError(f"{module} は {vendor} の写しではない: {origin!r}")
+    origin = Path(origin).resolve()
     if origin != vendor.joinpath(*module.split(".")).with_suffix(".py"):
         raise ImportError(f"{module} は {vendor} の写しではない: {origin}")
     return tuple(getattr(loaded, name) for name in names)
