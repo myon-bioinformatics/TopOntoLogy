@@ -103,11 +103,11 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "ad06637fa52366d806e6ee9068b619ef782065a9",
+      "commit": "7e54e4706820ea51c261e76d0cf33007533d257f",
       "source": "templates/agents/TopOntoLogy.md",
       "destination": "AGENTS.md",
-      "blob_sha": "aea3ff92fc6ba0ce7fe7a6ac7aedfe63305a2a30",
-      "sha256": "5de14d759beab90ffdb2a9db5fe6aee24cd55e344b5b9b999f74d2bb13a2cb7f"
+      "blob_sha": "8f6e8857b72de69a2cd21a7388dfe6d4072abefe",
+      "sha256": "4ee2fca188749510e0e3474f9533bdde266a725e179cdeaf576e2d1742daa46f"
     },
     {
       "repository": "myon-bioinformatics/Ironmate",
