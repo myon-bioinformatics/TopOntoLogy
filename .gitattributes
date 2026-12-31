@@ -1,0 +1,6 @@
+# vendor.lock.json pins sha256 of exact bytes; never convert line endings (Windows core.autocrlf).
+vendor/** -text
+formal/lean-toolchain -text
+AGENTS.md -text
+topolib/relation_mermaid.py -text
+topolib/DRAgoWing-LICENSE -text
