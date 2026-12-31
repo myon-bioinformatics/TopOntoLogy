@@ -19,23 +19,24 @@ blocks[3]:
               output,"git clone https://github.com/myon-bioinformatics/TopOntoLogy.git\ncd TopOntoLogy"
           - type: section
             title: ▶️ 実行
-            blocks[3]:
-              - type: card
-                title: 🔎 グラフを調べる
-                text: 位置引数は「グラフ プロファイル」です。分類表を省くと TaxOntOy の otl-relations.toon を使います。
-                blocks[2]{type,text}:
-                  output,$ python -S topontology.py audit.json audit
-                  output,$ python -S topontology.py audit.json audit --format text
-              - type: card
-                title: ↔️ 前後を比べる
-                text: 2つのグラフの差を見ます。 before.json に変更前、after.json に変更後のグラフを用意します。結果を保存するときもこの順番と対象を残すと、後から増加と減少を取り違えずに読めます。
-                blocks[1]{type,text}:
-                  output,$ python -S topontology.py before.json concepts --compare after.json
-              - type: card
-                title: 🧜 図にする
-                text: 分類を選んで Mermaid で出します。
-                blocks[1]{type,text}:
-                  output,$ python -S topontology.py audit.json concepts --format mermaid --class hierarchy
+            blocks[1]:
+              - type: gallery
+                label: 実行の例
+                look: wide
+                items[3]:
+                  - title: 🔎 グラフを調べる
+                    note: 位置引数は「グラフ プロファイル」です。分類表を省くと TaxOntOy の otl-relations.toon を使います。
+                    blocks[2]{type,text}:
+                      output,$ python -S topontology.py audit.json audit
+                      output,$ python -S topontology.py audit.json audit --format text
+                  - title: ↔️ 前後を比べる
+                    note: 2つのグラフの差を見ます。 before.json に変更前、after.json に変更後のグラフを用意します。結果を保存するときもこの順番と対象を残すと、後から増加と減少を取り違えずに読めます。
+                    blocks[1]{type,text}:
+                      output,$ python -S topontology.py before.json concepts --compare after.json
+                  - title: 🧜 図にする
+                    note: 分類を選んで Mermaid で出します。
+                    blocks[1]{type,text}:
+                      output,$ python -S topontology.py audit.json concepts --format mermaid --class hierarchy
       - label: 🔬 検証ガイド
         blocks[1]:
           - type: runbook
