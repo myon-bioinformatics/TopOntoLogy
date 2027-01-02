@@ -94,8 +94,8 @@ JSON はキー順を固定した一つの文書です。`--format canonical` と
 ### 回帰用JSONの保管と更新
 
 `tests/expected/` は、決定的な出力を fixture から再生成したものです。
-12個のJSON原本を保持し、テストとCIは `tests/expected/archive/` の単一TARを
-CCCCで圧縮した `.ccz` と `manifest.json` から期待値を読みます。
+12個のJSON原本は `tests/expected/archive/` の単一TARをCCCCで圧縮した `.ccz` と
+`manifest.json` にのみ保管し、テストとCIはそこから期待値を読みます。
 `scripts/expected_json.py` が外側CCZ、復元TAR、全memberのサイズとSHA-256を照合し、
 欠落・破損・未宣言memberがあれば失敗します。原本へのフォールバックはありません。
 格納先はmanifestと指定CCZの通常ファイル2個だけとし、余剰ファイル・ディレクトリや
@@ -105,7 +105,10 @@ manifestのsymlinkも拒否します。全memberのサイズは非負の整数�
 外側CCZのSHA-256・容量を照合した私有スナップショットをそのまま復元し、検証済みTARのbytesを直接走査します。一時TARの生成は不要です。
 単一member取得も同じ `archive_read_many` 経路を使います。処理をまたぐ永続メモリキャッシュは
 持たないため、次の呼び出しで破損したarchiveがあれば再検査で拒否します。
-原本と復元結果の全バイト・Git blob IDの一致も回帰テストで検証します。
+全memberのSHA-256・Git blob IDをmanifestと照合し、既存の `regenerate` は
+CLIの再生成結果と復元した原本の全バイトを照合します。旧個別ファイルは
+[削除直前の固定版](https://github.com/myon-bioinformatics/TopOntoLogy/tree/3ec9be5326c504ee48a5660dac640e1caee9814a/tests/expected)
+または現行アーカイブの `read_expected_bytes` から取得できます。
 `hierarchy.mmd` は従来どおり比較します。
 
 初期コーパスの出自は TopOntoLogy `3f4e4573f5bda9b71d634d4ea5aa8613477cf656`、
@@ -116,14 +119,15 @@ CCCCはこのテスト／CI経路でのみ使用します。ヘルパーとCIモ
 同名 `scripts` モジュールとの取り違えを避けます。固有名が別のソースに
 占有されている場合も、黙って使い続けず拒否します。
 
-期待値を更新するときは、原本とarchive／manifestを一組としてレビューします。
+期待値を更新するときは、一時原本とarchive／manifestを一組としてレビューします。
 
 1. 対象JSON原本だけを一時ディレクトリへ集めます。`tests/expected/` 全体を
    packすると既存archiveやMermaidも含まれるため、そのまま入力しません。
 2. 固定版CCCCの `archive_pack` でTARを作り、TARのSHA-256をキーに
    `BinaryCache` へ格納します。圧縮やTAR処理をこちらで再実装しません。
 3. 実際の入力コミットと各原本のサイズ・SHA-256・Git blob ID、TARとCCZの
-   サイズ・SHA-256をmanifestに記録し、原本と2つの格納ファイルを同時に更新します。
+   サイズ・SHA-256をmanifestに記録し、2つの格納ファイルを同時に更新します。
+   個別JSONをリポジトリへ追加し直さず、レビュー時だけ一時原本を使います。
    メンバー名を変える場合は `EXPECTED_NAMES` と実際の呼び出し側も更新します。
    CCCCの初期コーパス用固定テストは、将来変更された期待値の生成器ではありません。
 4. 既存CIの `coverage`、`inference`、`regenerate`、`taxontoy-table` を実行します。

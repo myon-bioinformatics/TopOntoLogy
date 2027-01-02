@@ -28,9 +28,8 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
     def write_manifest(self):
         self.path.write_text(json.dumps(self.manifest), encoding="utf-8")
 
-    def test_every_original_byte_and_git_blob(self):
-        original = ARCHIVE.parent
-        self.assertEqual({p.name for p in original.glob("*.json")}, EXPECTED_NAMES)
+    def test_every_archived_original_matches_receipt_and_git_blob(self):
+        self.assertFalse(list(ARCHIVE.parent.glob("*.json")), "loose duplicate golden files")
         self.assertEqual({row["name"] for row in self.manifest["members"]}, EXPECTED_NAMES)
         cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
         original_restore = cccc.BinaryCache.restore_verified
@@ -43,7 +42,6 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         for row in self.manifest["members"]:
             with self.subTest(name=row["name"]):
                 data = golden[row["name"]]
-                self.assertEqual(data, (original / row["name"]).read_bytes())
                 self.assertEqual(len(data), row["bytes"])
                 self.assertEqual(hashlib.sha256(data).hexdigest(), row["sha256"])
                 self.assertEqual(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest(), row["git_blob_sha"])
@@ -51,7 +49,7 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         self.assertEqual(read_expected_bytes("summary.json", directory=self.directory), golden["summary.json"])
         self.assertEqual(read_expected_json("summary.json", directory=self.directory), golden["summary.json"].decode("utf-8"))
         self.assertEqual(sum(row["bytes"] for row in self.manifest["members"]),
-                         sum((original / name).stat().st_size for name in EXPECTED_NAMES))
+                         sum(len(golden[name]) for name in EXPECTED_NAMES))
 
     def test_batch_selection_and_no_stale_result(self):
         for names, error in (((), ValueError), (("summary.json", "summary.json"), ValueError),
@@ -72,7 +70,7 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
             if path == self.ccz and mode == "rb":
                 opens.append(path)
             return original_open(path, mode, *args, **kwargs)
-        originals = {name: (ARCHIVE.parent / name).read_bytes() for name in EXPECTED_NAMES}
+        originals = expected_json.read_expected_many(EXPECTED_NAMES)
         with patch.object(Path, "open", observe), \
                 patch.object(tempfile, "TemporaryDirectory", side_effect=AssertionError("temporary TAR")), \
                 patch.object(cccc, "archive_read_many", wraps=cccc.archive_read_many) as scan:
@@ -103,7 +101,7 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
             observed.append(hashlib.sha256(source.read()).hexdigest())
             source.seek(position)
             return inflate(source, destination, **kwargs)
-        originals = {name: (ARCHIVE.parent / name).read_bytes() for name in EXPECTED_NAMES}
+        originals = expected_json.read_expected_many(EXPECTED_NAMES)
         with patch.object(cccc, "verify_stream", side_effect=swap), \
                 patch.object(cccc, "inflate_verified", side_effect=observe):
             self.assertEqual(expected_json.read_expected_many(EXPECTED_NAMES, directory=self.directory),
@@ -244,8 +242,8 @@ class ExpectedJsonArchiveTests(unittest.TestCase):
         cccc = cli_args.load_vendored("topontology_cacherecycle", ROOT / "vendor/cacherecycle.py")
         source = self.directory.parent / "source"
         source.mkdir()
-        for name in EXPECTED_NAMES:
-            shutil.copyfile(ARCHIVE.parent / name, source / name)
+        for name, raw in expected_json.read_expected_many(EXPECTED_NAMES).items():
+            (source / name).write_bytes(raw)
         (source / "extra.json").write_bytes(b"{}\n")
         tar = self.directory.parent / "extra.tar"
         receipt = cccc.archive_pack(source, tar)
@@ -294,12 +292,16 @@ reader = sys.modules["topontology_expected_json"]
 assert Path(reader.__file__).resolve() == root / "scripts/expected_json.py"
 assert ci_checks.expected_json is reader
 original = root / "tests/expected/summary.json"
-ci_checks._compare_output(original, original.read_bytes(), golden=reader.read_expected_many((original.name,)))
+actual = loader.run_command_bytes(loader.Command([
+    sys.executable, "-S", str(root / "topontology.py"), "tests/fixtures/graph.json", "demo",
+    "--classification", "tests/fixtures/classes.json", "--format", "canonical",
+]), cwd=root).stdout
+ci_checks._compare_output(original, actual, golden=reader.read_expected_many((original.name,)))
 sys.path.insert(0, str(root / "tests"))
 for name in ("test_topontology", "test_anomalies", "test_deps", "test_excluded", "test_impact", "test_series"):
     consumer = importlib.import_module(name)
     assert consumer.read_expected_json is reader.read_expected_json
-    assert consumer.read_expected_json("summary.json").encode("utf-8") == original.read_bytes()
+    assert consumer.read_expected_json("summary.json").encode("utf-8") == actual
 assert all(sys.modules[name] is decoy for name, decoy in decoys.items())
 '''
         result = cli_args.run_command_bytes(cli_args.Command([sys.executable, "-S", "-c", code]), cwd=ROOT)
